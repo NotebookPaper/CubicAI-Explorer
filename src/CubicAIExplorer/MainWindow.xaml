@@ -550,7 +550,8 @@
                                             Margin="6,0,4,0"
                                             Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                             CommandParameter="{Binding}" ToolTip="Close Tab" />
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <!-- DockPanel so the title fills the fitted tab width and trims with an ellipsis -->
+                                    <DockPanel VerticalAlignment="Center">
                                         <Image Source="{Binding CurrentPath, Converter={StaticResource ShellIconConverter}}"
                                                Width="16" Height="16" Margin="5,0,0,0" VerticalAlignment="Center" />
                                         <TextBlock Text="🔒"
@@ -573,7 +574,7 @@
                                         </TextBlock>
                                         <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"
                                                    VerticalAlignment="Center" Margin="4,2,0,2" />
-                                    </StackPanel>
+                                    </DockPanel>
                                 </DockPanel>
                             </Grid>
                         </Border>

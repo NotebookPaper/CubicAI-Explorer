@@ -39,6 +39,8 @@
 
         <!-- Folder tab: square-shouldered, joined to its neighbours, selected tab merges with the page -->
         <Style x:Key="MainTabItemStyle" TargetType="TabItem">
+            <!-- Starting width; MainWindow.FitTabWidths narrows the tabs when the strip fills up -->
+            <Setter Property="Width" Value="200" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">

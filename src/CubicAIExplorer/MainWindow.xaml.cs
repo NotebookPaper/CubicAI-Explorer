@@ -2665,16 +2665,49 @@ public partial class MainWindow : Window
             || _tabScrollRightButton == null || _tabOverflowButton == null)
             return;
 
+        FitTabWidths();
         _tabHeaderScrollViewer.UpdateLayout();
         var hasOverflow = _tabHeaderScrollViewer.ScrollableWidth > 1;
         var overflowVisibility = hasOverflow ? Visibility.Visible : Visibility.Collapsed;
-        _tabScrollLeftButton.Visibility = overflowVisibility;
-        _tabScrollRightButton.Visibility = overflowVisibility;
-        _tabOverflowButton.Visibility = overflowVisibility;
+        if (_tabOverflowButton.Visibility != overflowVisibility)
+        {
+            _tabScrollLeftButton.Visibility = overflowVisibility;
+            _tabScrollRightButton.Visibility = overflowVisibility;
+            _tabOverflowButton.Visibility = overflowVisibility;
+
+            // The scroll buttons take room from (or give it back to) the strip.
+            _tabHeaderScrollViewer.UpdateLayout();
+            FitTabWidths();
+            _tabHeaderScrollViewer.UpdateLayout();
+        }
 
         _tabScrollLeftButton.IsEnabled = hasOverflow && _tabHeaderScrollViewer.HorizontalOffset > 0.5;
         _tabScrollRightButton.IsEnabled = hasOverflow
             && _tabHeaderScrollViewer.HorizontalOffset < _tabHeaderScrollViewer.ScrollableWidth - 0.5;
+    }
+
+    // The original's tab AutoFit: every tab has the same width, 200px (AutoFitMaxSize) until
+    // the strip runs out of room. Unlike the original, tabs stop shrinking at a readable
+    // width and the strip scrolls instead.
+    private void FitTabWidths()
+    {
+        if (_tabHeaderScrollViewer == null || TabsControl.Items.Count == 0)
+            return;
+
+        const double maxTabWidth = 200;
+        const double minTabWidth = 90;
+        const double addTabButtonWidth = 30;
+
+        var available = _tabHeaderScrollViewer.ViewportWidth - addTabButtonWidth;
+        if (available <= 0)
+            return;
+
+        var width = Math.Clamp(Math.Floor(available / TabsControl.Items.Count), minTabWidth, maxTabWidth);
+        foreach (var item in TabsControl.Items)
+        {
+            if (TabsControl.ItemContainerGenerator.ContainerFromItem(item) is System.Windows.Controls.TabItem container)
+                container.Width = width;
+        }
     }
 
     private void EnsureActiveTabVisible()
