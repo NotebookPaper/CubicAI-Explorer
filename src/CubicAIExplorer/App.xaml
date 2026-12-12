@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:converters="clr-namespace:CubicAIExplorer.Converters">
     <Application.Resources>
-        <!-- Palette sampled from the original's default skin: flat pale-blue chrome,
+        <!-- Palette of the original's default skin ("Chrome", SpTBXChromeSkin.pas): flat pale-blue chrome,
              white panels, no pane borders. -->
         <SolidColorBrush x:Key="ClassicChromeBorderBrush" Color="#708298" />
         <SolidColorBrush x:Key="ClassicPaneBorderBrush" Color="#A3B8D4" />
@@ -16,13 +16,43 @@
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="ClassicHeaderBrush" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#F0F5FC" Offset="0" />
+            <GradientStop Color="#F2F7FD" Offset="0" />
             <GradientStop Color="#DFEAF8" Offset="1" />
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="ClassicStatusBrush" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#F1F6FC" Offset="0" />
-            <GradientStop Color="#E0EBF8" Offset="1" />
+            <GradientStop Color="#F2F7FD" Offset="0" />
+            <GradientStop Color="#DFEAF8" Offset="1" />
+        </LinearGradientBrush>
+
+        <!-- Docked toolbar row inside a panel or page: light along the top edge only -->
+        <LinearGradientBrush x:Key="ClassicToolbarBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#F2F7FD" Offset="0" />
+            <GradientStop Color="#DFEAF8" Offset="0.2" />
+            <GradientStop Color="#DFEAF8" Offset="1" />
+        </LinearGradientBrush>
+
+        <!-- Toolbar item states (skncToolbarItem): white lift on hover, blue when checked -->
+        <SolidColorBrush x:Key="AddressBarBorderBrush" Color="#8CADD5" />
+        <SolidColorBrush x:Key="ToolbarSeparatorBrush" Color="#B2B2B2" />
+        <LinearGradientBrush x:Key="ToolbarHotBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#FFFFFF" Offset="0" />
+            <GradientStop Color="#ECF3FB" Offset="1" />
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="ToolbarHotBorderBrush" Color="#D3DAED" />
+        <LinearGradientBrush x:Key="ToolbarPushedBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#F3F7FD" Offset="0" />
+            <GradientStop Color="#E3ECF8" Offset="1" />
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="ToolbarPushedBorderBrush" Color="#B2B2B2" />
+        <LinearGradientBrush x:Key="ToolbarCheckedBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#ACCCFC" Offset="0" />
+            <GradientStop Color="#98BCE7" Offset="1" />
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="ToolbarCheckedBorderBrush" Color="#A8A8B0" />
+        <LinearGradientBrush x:Key="ToolbarCheckedHotBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#A0BEE9" Offset="0" />
+            <GradientStop Color="#95B0E4" Offset="1" />
         </LinearGradientBrush>
 
         <Style TargetType="Menu">
@@ -33,9 +63,13 @@
             <Setter Property="Background" Value="{StaticResource ClassicStatusBrush}" />
         </Style>
 
-        <SolidColorBrush x:Key="TabBarBrush" Color="#91B3DD" />
+        <LinearGradientBrush x:Key="TabBarBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#98BCE7" Offset="0" />
+            <GradientStop Color="#8CADD5" Offset="1" />
+        </LinearGradientBrush>
         <SolidColorBrush x:Key="TabInactiveBrush" Color="#A8C4E5" />
-        <SolidColorBrush x:Key="TabHotBrush" Color="#C2D6EE" />
+        <SolidColorBrush x:Key="TabInactiveBorderBrush" Color="#95ADCB" />
+        <SolidColorBrush x:Key="TabHotBrush" Color="#C6D6EA" />
 
         <!-- Folder tab: square-shouldered, joined to its neighbours, selected tab merges with the page -->
         <Style x:Key="MainTabItemStyle" TargetType="TabItem">
@@ -45,7 +79,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
                         <Border x:Name="Bd" Background="{StaticResource TabInactiveBrush}"
-                                BorderBrush="{StaticResource ClassicChromeBorderBrush}"
+                                BorderBrush="{StaticResource TabInactiveBorderBrush}"
                                 BorderThickness="1,1,1,0" CornerRadius="2,2,0,0"
                                 Margin="0,3,-1,1" MinHeight="22" SnapsToDevicePixels="True">
                             <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
@@ -56,6 +90,7 @@
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{StaticResource ClassicChromeBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource ClassicChromeBorderBrush}" />
                                 <Setter TargetName="Bd" Property="Margin" Value="0,2,-1,0" />
                                 <Setter Property="Panel.ZIndex" Value="1" />
                             </Trigger>
@@ -83,18 +118,19 @@
             <Setter Property="Width" Value="16" />
             <Setter Property="Height" Value="16" />
             <Setter Property="Focusable" Value="False" />
+            <Setter Property="Foreground" Value="Black" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
-                            <Path Data="M0,0 L7,7 M7,0 L0,7" Stroke="Black" StrokeThickness="1.6"
+                            <Path Data="M0,0 L7,7 M7,0 L0,7" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6"
                                   Width="7" Height="7" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FFE7A2" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#C2A978" />
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource ToolbarHotBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource ToolbarHotBorderBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -303,13 +339,8 @@
         <BitmapImage x:Key="IconGo" UriSource="/CubicAIExplorer;component/Resources/Toolbar/16/go-next.png" />
         <BitmapImage x:Key="IconSearch" UriSource="/CubicAIExplorer;component/Resources/Toolbar/16/find.png" />
 
-        <SolidColorBrush x:Key="AddressBarBorderBrush" Color="#8CADD5" />
-        <SolidColorBrush x:Key="ToolbarHotBrush" Color="#FDEEB3" />
-        <SolidColorBrush x:Key="ToolbarHotBorderBrush" Color="#E5C365" />
-        <SolidColorBrush x:Key="ToolbarCheckedBrush" Color="#FBDB8C" />
-        <SolidColorBrush x:Key="ToolbarCheckedBorderBrush" Color="#C29B29" />
-
-        <!-- Flat toolbar button: no chrome until hovered, warm highlight like the original skin -->
+        <!-- Flat toolbar button: no chrome until hovered. Tag="Checked" marks a latched button
+             (the current view style). -->
         <Style x:Key="ToolbarButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
@@ -333,9 +364,21 @@
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource ToolbarHotBorderBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource ToolbarPushedBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource ToolbarPushedBorderBrush}" />
+                            </Trigger>
+                            <Trigger Property="Tag" Value="Checked">
                                 <Setter TargetName="Bd" Property="Background" Value="{StaticResource ToolbarCheckedBrush}" />
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource ToolbarCheckedBorderBrush}" />
                             </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="Tag" Value="Checked" />
+                                    <Condition Property="IsMouseOver" Value="True" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource ToolbarCheckedHotBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource ToolbarPushedBorderBrush}" />
+                            </MultiTrigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Content" Property="Opacity" Value="0.35" />
                             </Trigger>
@@ -347,21 +390,21 @@
 
         <Style x:Key="ToolbarSeparatorStyle" TargetType="Border">
             <Setter Property="Width" Value="1" />
-            <Setter Property="Margin" Value="3,3,3,3" />
-            <Setter Property="Background" Value="#A3B8D4" />
+            <Setter Property="Margin" Value="3,5,3,5" />
+            <Setter Property="Background" Value="{StaticResource ToolbarSeparatorBrush}" />
         </Style>
 
         <!-- Dotted drag-handle look at the start of each toolbar (decorative; toolbars are fixed) -->
         <Style x:Key="ToolbarGripStyle" TargetType="Border">
             <Setter Property="Width" Value="3" />
-            <Setter Property="Margin" Value="2,3,3,3" />
+            <Setter Property="Margin" Value="2,5,3,5" />
             <Setter Property="Background">
                 <Setter.Value>
                     <DrawingBrush TileMode="Tile" Viewport="0,0,3,4" ViewportUnits="Absolute">
                         <DrawingBrush.Drawing>
                             <DrawingGroup>
                                 <GeometryDrawing Brush="Transparent" Geometry="M0,0 H3 V4 H0 Z" />
-                                <GeometryDrawing Brush="#8FA8C8" Geometry="M0,0 H2 V2 H0 Z" />
+                                <GeometryDrawing Brush="#B2B2B2" Geometry="M0,0 H2 V2 H0 Z" />
                             </DrawingGroup>
                         </DrawingBrush.Drawing>
                     </DrawingBrush>

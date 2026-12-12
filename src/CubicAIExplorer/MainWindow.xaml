@@ -409,8 +409,7 @@
                         <Style TargetType="Button" BasedOn="{StaticResource ToolbarButtonStyle}">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding CurrentPaneFileList.ViewMode}" Value="List">
-                                    <Setter Property="Background" Value="{StaticResource ToolbarCheckedBrush}" />
-                                    <Setter Property="BorderBrush" Value="{StaticResource ToolbarCheckedBorderBrush}" />
+                                    <Setter Property="Tag" Value="Checked" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
@@ -422,8 +421,7 @@
                         <Style TargetType="Button" BasedOn="{StaticResource ToolbarButtonStyle}">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding CurrentPaneFileList.ViewMode}" Value="Details">
-                                    <Setter Property="Background" Value="{StaticResource ToolbarCheckedBrush}" />
-                                    <Setter Property="BorderBrush" Value="{StaticResource ToolbarCheckedBorderBrush}" />
+                                    <Setter Property="Tag" Value="Checked" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
@@ -435,8 +433,7 @@
                         <Style TargetType="Button" BasedOn="{StaticResource ToolbarButtonStyle}">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding CurrentPaneFileList.ViewMode}" Value="Tiles">
-                                    <Setter Property="Background" Value="{StaticResource ToolbarCheckedBrush}" />
-                                    <Setter Property="BorderBrush" Value="{StaticResource ToolbarCheckedBorderBrush}" />
+                                    <Setter Property="Tag" Value="Checked" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
@@ -1055,7 +1052,7 @@
                                  Visibility="{Binding IsFiltersVisible, Converter={StaticResource BoolToVisibility}}">
                             <DockPanel>
                                 <!-- Text filter row -->
-                                <DockPanel DockPanel.Dock="Top" Background="{StaticResource ClassicChromeBrush}">
+                                <DockPanel DockPanel.Dock="Top" Background="{StaticResource ClassicToolbarBrush}">
                                     <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}"
                                             ToolTip="Clear Filters"
                                             Command="{Binding CurrentPaneFileList.ClearAllFiltersCommand}">
@@ -1120,7 +1117,7 @@
                         <TabItem x:Name="StackPanelTab" Header="Stack"
                                  Visibility="{Binding IsDropStackVisible, Converter={StaticResource BoolToVisibility}}">
                             <DockPanel>
-                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Background="{StaticResource ClassicChromeBrush}">
+                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Background="{StaticResource ClassicToolbarBrush}">
                                     <Button Style="{StaticResource ToolbarButtonStyle}" ToolTip="Copy all to..."
                                             Click="DropStackCopyTo_Click" IsEnabled="{Binding HasDropStackItems}">
                                         <Image Source="Resources/Toolbar/16/copy.png" Width="16" Height="16" />
@@ -1221,7 +1218,7 @@
                         <TabItem x:Name="SearchesPanelTab" Header="Searches"
                                  Visibility="{Binding IsSavedSearchesVisible, Converter={StaticResource BoolToVisibility}}">
                             <DockPanel>
-                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Background="{StaticResource ClassicChromeBrush}">
+                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Background="{StaticResource ClassicToolbarBrush}">
                                     <Button Style="{StaticResource ToolbarButtonStyle}" ToolTip="Save Current Search"
                                             Command="{Binding AddCurrentSearchCommand}">
                                         <Image Source="Resources/Toolbar/16/save.png" Width="16" Height="16" />
@@ -1282,7 +1279,7 @@
                             <TextBlock Text="Folders" VerticalAlignment="Center" />
                         </DockPanel>
                     </Border>
-                    <Border DockPanel.Dock="Top" Background="{StaticResource ClassicChromeBrush}" Visibility="{Binding IsDrivesVisible, Converter={StaticResource BoolToVisibility}}">
+                    <Border DockPanel.Dock="Top" Background="{StaticResource ClassicToolbarBrush}" Visibility="{Binding IsDrivesVisible, Converter={StaticResource BoolToVisibility}}">
                         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                             <ItemsControl ItemsSource="{Binding Drives}" Margin="2,1">
                                 <ItemsControl.ItemsPanel>
@@ -1385,7 +1382,7 @@
 
             <!-- Page: Edit toolbar + address bar above the file list, as in the original tab page -->
             <DockPanel Grid.Column="2">
-                <DockPanel DockPanel.Dock="Top" Background="{StaticResource ClassicChromeBrush}">
+                <DockPanel DockPanel.Dock="Top" Background="{StaticResource ClassicToolbarBrush}">
                     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="2,1,0,1"
                                 Visibility="{Binding IsToolbarVisible, Converter={StaticResource BoolToVisibility}}">
                         <Border Style="{StaticResource ToolbarGripStyle}" />
@@ -1412,7 +1409,7 @@
                         <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding NewFolderCommand}" ToolTip="New Folder (Ctrl+N)">
                             <Image Source="{StaticResource IconNewFolder}" Width="16" Height="16" />
                         </Button>
-                        <Border Style="{StaticResource ToolbarGripStyle}" Margin="4,3,2,3" />
+                        <Border Style="{StaticResource ToolbarGripStyle}" Margin="4,5,2,5" />
                     </StackPanel>
                     <!-- Address bar -->
                     <Border Margin="2,2,3,2" Background="White" BorderBrush="{StaticResource AddressBarBorderBrush}" BorderThickness="1" MinHeight="22"
