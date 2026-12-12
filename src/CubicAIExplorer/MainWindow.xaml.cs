@@ -1623,6 +1623,10 @@ public partial class MainWindow : Window
         GroupBySizeMenuItem.IsChecked = fileList.GroupByMode == FileListGroupMode.Size;
         GroupByDateMenuItem.IsChecked = fileList.GroupByMode == FileListGroupMode.DateModified;
         ManualSortingMenuItem.IsChecked = fileList.SortMode == FileListSortMode.Manual;
+        ArrangeByNameMenuItem.IsChecked = fileList.SortMode == FileListSortMode.Name;
+        ArrangeBySizeMenuItem.IsChecked = fileList.SortMode == FileListSortMode.Size;
+        ArrangeByTypeMenuItem.IsChecked = fileList.SortMode == FileListSortMode.Type;
+        ArrangeByDateMenuItem.IsChecked = fileList.SortMode == FileListSortMode.DateModified;
         ViewStyleListMenuItem.IsChecked = fileList.ViewMode == "List";
         ViewStyleDetailsMenuItem.IsChecked = fileList.ViewMode == "Details";
         ViewStyleTilesMenuItem.IsChecked = fileList.ViewMode == "Tiles";
@@ -1694,6 +1698,21 @@ public partial class MainWindow : Window
     private void GroupByType_Click(object sender, RoutedEventArgs e) => SetGroupByMode(FileListGroupMode.Type);
     private void GroupBySize_Click(object sender, RoutedEventArgs e) => SetGroupByMode(FileListGroupMode.Size);
     private void GroupByDate_Click(object sender, RoutedEventArgs e) => SetGroupByMode(FileListGroupMode.DateModified);
+
+    // View > Arrange By: sorts ascending by the chosen column, as the original's menu does.
+    private void ArrangeBy_Click(object sender, RoutedEventArgs e)
+    {
+        var fileList = ViewModel.CurrentPaneFileList;
+        if (fileList == null
+            || sender is not MenuItem { Tag: string tag }
+            || !Enum.TryParse<FileListSortMode>(tag, out var mode))
+            return;
+
+        fileList.SortMode = mode;
+        fileList.IsSortDescending = false;
+        ApplyGroupingToCurrentPane();
+        UpdateSortIndicatorsForCurrentPane();
+    }
 
     private void ManualSorting_Click(object sender, RoutedEventArgs e)
     {
