@@ -1,0 +1,62 @@
+# Fidelity review: CubicAI Explorer vs. the original CubicExplorer
+
+Why the rewrite "never felt like the original", and what has been done about it.
+
+**Reference used** (kept outside the repo in `../original/`):
+
+- `ce-googlecode/` — the original Delphi source (Google Code export, v0.95/0.96 era):
+  `Source/Main.dfm` (menus, toolbars), `Source/dCE_Actions.dfm` (action captions, shortcuts),
+  `BuildCE/Snapshot_configs/layout.xml` + `settings.xml` (the layout and settings the app shipped with),
+  `Graphics/Toolbar_Icons/` (the toolbar icons).
+- `ce-0.96-snapshot/` — a 0.96 binary snapshot with its `layout.xml`, `settings.xml`, `bookmarks.xml`.
+- `screenshots/` — `overview.png`, `filters.png`, `tiles.png` from the archived cubicreality.com product page.
+
+Status key: **FIXED** (done on branch `fable-fidelity`), **TODO**, **WONTFIX** (deliberate difference).
+Gaps are ranked by how much they change the feel, biggest first.
+
+## The short answer
+
+The rewrite had the original's *features* but not its *shape*. The original is a white, quiet window
+built from three things: a big-icon navigation toolbar, a tab bar, and a left column made of a tabbed
+panel group (Bookmarks / Quickview / Filters / Stack) sitting above a Folders panel. The rewrite put a
+single small toolbar with the address bar inside it at the top, stacked five separately-headed sections
+down the left with thick blue splitters and rows of text buttons, and tinted everything blue.
+Menus, shortcuts and the status bar were also organised differently, so muscle memory did not carry over.
+
+## Gap list
+
+| # | Area | Original | Rewrite (before this pass) | Status |
+|---|------|----------|----------------------------|--------|
+| 1 | Left column layout | Tabbed panel group on top (Bookmarks, Quickview, Filters, Stack; tabs along the bottom, caption bar on top), Folders panel below with the drive bar on its top edge | Five stacked sections (Recent, Bookmarks, Saved Searches, Drop Stack, Folders), each with a bold gradient header and a 6px blue splitter | TODO |
+| 2 | Toolbars | Row under the menu: Navigation toolbar with 24px icons (Back, Forward, Folder Up, Refresh, Add Tab, Close Tab, File Search) and View toolbar (view-style buttons). Edit toolbar (Copy, Cut, Paste, Delete, filter, New, New Folder) sits *inside the page*, left of the address bar | One toolbar of 16px hand-drawn vector icons with the address bar squeezed into it | TODO |
+| 3 | Toolbar icons | The CubicExplorer icon set | Flat hand-drawn vector shapes | TODO |
+| 4 | Address bar position | Inside the tab page, above the file list, to the right of the Edit toolbar | In the top toolbar, above the tab bar | TODO |
+| 5 | Colours and chrome | White panels, light toolbar background, thin neutral splitters, plain panel captions | Blue gradients on everything, blue pane borders, tinted pane backgrounds, 4–6px saturated blue splitters | TODO |
+| 6 | Bookmarks panel | Just the tree; everything else is on the context menu | Tree plus a row of "+ Bookmark / + Folder / - Remove" buttons | TODO |
+| 7 | Status bar | `0/14 Selected` · `0 Bytes / 913 KB` on the left, selected item's type/date/size on the right | `Left pane: <text>` · full path | TODO |
+| 8 | Menu structure | File / Edit / View / Bookmarks / Sessions / Tools / Help with the original item order; Bookmarks menu lists the bookmarks; Sessions is top-level; View has Toolbars and Panels submenus | Sessions nested under File, Bookmarks menu has only Add/Import/Export, View → Toolbars mixes toolbars and panels, different order and captions | TODO |
+| 9 | Keyboard shortcuts | Ctrl+1..5 toggle Folders / Bookmarks / Quickview / Filters / Stack; Ctrl+F File Search; Ctrl+Tab / Ctrl+Shift+Tab switch tabs; Ctrl+Shift+N new file; F11 fullscreen; Alt+Left/Right; Alt+D | Ctrl+1..4 *focus* panes; Ctrl+F focuses the filter box; Ctrl+E search; no Ctrl+Tab, no F11, no Ctrl+Shift+N; Ctrl+B adds a bookmark | TODO |
+| 10 | Tabs | Folder icon + title + close button; new-tab button right after the last tab; double-click a tab closes it; middle-click closes; wheel over the tab bar switches tabs; double-click empty tab bar opens a tab | Rounded bordered pills, no icon, `x` text, `+` pinned to the far right, no double-click/wheel behaviour | TODO |
+| 11 | File list | Columns `Name`, `Size`, `Item type`, `Date modified`; size right-aligned; double-click empty space goes up a folder; date in the system short format | `Name`, `Size`, `Type`, `Date Modified`; size left-aligned; ISO date; 2px blue "active pane" border even in single-pane mode | TODO |
+| 12 | Filters panel | Panel listing the extensions in the current folder with counts and checkboxes, plus `Show Folders` / `Show All Files`, a text filter box, strict/exclude toggles, clear | A permanent "Filter:" strip above the file list with match-mode combo, history combo, "Clear on Nav" checkbox, Save button | TODO |
+| 13 | Startup defaults | Bookmarks bar hidden; Recent and Saved Searches do not exist; address bar in text mode; sidebar about 215–240px | Bookmarks bar, Recent and Saved Searches all shown by default; 250px sidebar | TODO |
+| 14 | Fonts and spacing | System UI font (Segoe UI 9pt on Vista+), 17–18px rows | Tahoma 12 everywhere, bold gradient headers | TODO |
+| 15 | Window title | `<folder> - CubicExplorer` (PathInTitle) | Fixed `CubicAI Explorer` | TODO |
+| 16 | Quickview panel | Docked panel in the left tab group (also a Quickview tab type) | Preview column on the far right of the file area | TODO |
+| 17 | Folder tree behaviour | Auto-expand on browse, auto-collapse other branches, centre on browse | Expands and scrolls to the current folder; no auto-collapse | TODO |
+| 18 | Dockable/floating panels, toolbar customizer, skins, languages, text editor tab, plugins | Present | Absent | WONTFIX (out of scope for a look-and-feel pass) |
+
+## Needs a Windows test
+
+Nothing in this pass could be run (the work was done on Linux; only `dotnet build` was available).
+Everything marked FIXED compiles with 0 warnings / 0 errors, but please eyeball these on Windows:
+
+_(filled in as items are fixed)_
+
+## Notes for whoever resumes this
+
+- Build check used throughout: `dotnet build CubicAIExplorer.sln -p:EnableWindowsTargeting=true`.
+- The smoke tests assert on literal strings in `MainWindow.xaml`; when a fix renames or moves something
+  the matching assertion in `tests/CubicAIExplorer.SmokeTests/Program.cs` is updated in the same commit.
+- Rewrite-only features (dual pane, saved searches, recent folders, drop-stack batch buttons, tab
+  colours/locking, layouts) are kept, but moved out of the default view where the original had nothing.
