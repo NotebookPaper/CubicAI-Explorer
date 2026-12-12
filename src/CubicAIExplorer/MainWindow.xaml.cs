@@ -2327,7 +2327,7 @@ public partial class MainWindow : Window
             var selectedContainer = FindSelectedTreeViewItem(FolderTree);
             if (selectedContainer != null)
             {
-                selectedContainer.BringIntoView();
+                CenterFolderTreeItem(selectedContainer);
             }
             else if (attempts < 10)
             {
@@ -2337,6 +2337,29 @@ public partial class MainWindow : Window
         }
 
         Dispatcher.BeginInvoke(new Action(TryScroll), System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    // The original's CenterOnBrowse: the browsed folder ends up in the middle of the tree,
+    // and a deep folder that does not fit is pulled to the left edge.
+    private void CenterFolderTreeItem(TreeViewItem item)
+    {
+        var scrollViewer = FindVisualChild<ScrollViewer>(FolderTree);
+        if (scrollViewer == null
+            || item.Template?.FindName("PART_Header", item) is not FrameworkElement header
+            || !header.IsDescendantOf(scrollViewer))
+        {
+            item.BringIntoView();
+            return;
+        }
+
+        scrollViewer.UpdateLayout();
+        var position = header.TransformToAncestor(scrollViewer).Transform(new Point(0, 0));
+        scrollViewer.ScrollToVerticalOffset(
+            scrollViewer.VerticalOffset + position.Y - (scrollViewer.ViewportHeight - header.ActualHeight) / 2);
+
+        const double expanderWidth = 19;
+        if (position.X < expanderWidth || position.X + header.ActualWidth > scrollViewer.ViewportWidth)
+            scrollViewer.ScrollToHorizontalOffset(scrollViewer.HorizontalOffset + position.X - expanderWidth);
     }
 
     private void MainWindow_ScrollToSelectedBookmarkRequested(object? sender, BookmarkItem bookmark)

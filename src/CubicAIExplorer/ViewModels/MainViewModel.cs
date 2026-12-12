@@ -1332,6 +1332,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    // The original's FolderPanel.AutoCollapse default: browsing closes every branch
+    // that does not lead to the new folder.
+    private static void CollapseOutsidePath(FolderTreeNodeViewModel node, string targetPath)
+    {
+        var onPath = IsSameOrChildPath(node.FullPath, targetPath);
+        if (!onPath && node.IsExpanded)
+            node.IsExpanded = false;
+
+        foreach (var child in node.Children)
+        {
+            CollapseOutsidePath(child, onPath ? targetPath : string.Empty);
+        }
+    }
+
     private async Task SyncFolderTreeToPathAsync(string path, int syncVersion)
     {
         try
@@ -1339,6 +1353,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             foreach (var rootNode in FolderTreeRoots)
             {
                 DeselectRecursive(rootNode);
+                CollapseOutsidePath(rootNode, path);
             }
 
             var root = Path.GetPathRoot(path);
