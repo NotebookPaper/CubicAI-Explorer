@@ -3683,9 +3683,10 @@ internal static class Program
         Assert(main.Contains("CurrentPaneFileList.SearchText"), "Search bar should bind to the current active pane.");
         Assert(main.Contains("CurrentPaneFileList.ContentSearchText"), "Content search text should bind to the current active pane.");
         Assert(main.Contains("CurrentPaneFileList.IsSearchVisible"), "Search visibility should bind to the current active pane.");
-        Assert(main.Contains("CurrentPaneLabel"), "Status bar should include the current pane label.");
-        Assert(main.Contains("CurrentPaneLabel, Mode=OneWay"), "CurrentPaneLabel should be OneWay-bound (read-only source).");
-        Assert(main.Contains("CurrentPanePath, Mode=OneWay"), "CurrentPanePath should be OneWay-bound (read-only source).");
+        Assert(main.Contains("CurrentPaneFileList.SelectionCountText, Mode=OneWay"), "Status bar should show the original-style selection count.");
+        Assert(main.Contains("CurrentPaneFileList.SelectionSizeText, Mode=OneWay"), "Status bar should show selected/total size.");
+        Assert(main.Contains("CurrentPaneFileList.CurrentItemText, Mode=OneWay"), "Status bar should show the focused item's details.");
+        Assert(main.Contains("StatusMessage, Mode=OneWay"), "Status bar should keep a slot for transient messages.");
         Assert(main.Contains("Header=\"_Columns\""), "View menu should expose details column customization.");
         Assert(main.Contains("Header=\"Group _By\""), "View menu should expose grouping controls.");
         Assert(main.Contains("GroupByDateMenuItem"), "View menu should include the date grouping option.");
@@ -3701,7 +3702,6 @@ internal static class Program
         Assert(main.Contains("RightPaneAddressGo_Click"), "Right pane address editor should wire its go action.");
         Assert(main.Contains("RightPaneStatusText"), "Right pane header/status text should be bound.");
         Assert(main.Contains("PreviewStatusText"), "Preview panel should bind a fallback status message.");
-        Assert(main.Contains("CurrentPanePath"), "Status bar should reflect the current active pane path.");
         Assert(main.Contains("FileOperationQueueStatusText"), "Status bar should expose background file operation status.");
         Assert(main.Contains("CancelFileOperationQueueCommand"), "Queue cancel command should be wired.");
         Assert(main.Contains("ToggleQueueDetailsCommand"), "Queue details toggle should be wired.");

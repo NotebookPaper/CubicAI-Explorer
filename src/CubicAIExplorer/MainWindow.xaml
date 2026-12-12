@@ -508,19 +508,21 @@
 
         <!-- Status Bar -->
         <StatusBar DockPanel.Dock="Bottom" Visibility="{Binding IsStatusBarVisible, Converter={StaticResource BoolToVisibility}}">
-            <StatusBarItem MinWidth="140">
-                <TextBlock>
-                    <Run Text="{Binding CurrentPaneLabel, Mode=OneWay}" />
-                    <Run Text=": " />
-                    <Run Text="{Binding StatusText, Mode=OneWay}" />
-                </TextBlock>
+            <!-- Original layout: "x/y Selected" | "selected size / folder size" ... focused item info on the right -->
+            <StatusBarItem DockPanel.Dock="Right" Padding="6,2,18,2">
+                <TextBlock Text="{Binding CurrentPaneFileList.CurrentItemText, Mode=OneWay}" />
+            </StatusBarItem>
+            <StatusBarItem Padding="6,2">
+                <TextBlock Text="{Binding CurrentPaneFileList.SelectionCountText, Mode=OneWay, FallbackValue='0/0 Selected'}" />
             </StatusBarItem>
             <Separator />
-            <StatusBarItem>
-                <TextBlock Text="{Binding CurrentPanePath, Mode=OneWay}" TextTrimming="CharacterEllipsis"
-                           MaxWidth="600" />
+            <StatusBarItem Padding="6,2">
+                <TextBlock Text="{Binding CurrentPaneFileList.SelectionSizeText, Mode=OneWay, FallbackValue='0/0 KB'}" />
             </StatusBarItem>
             <Separator />
+            <StatusBarItem Padding="6,2">
+                <TextBlock Text="{Binding StatusMessage, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+            </StatusBarItem>
             <StatusBarItem Visibility="{Binding CanShowQueueDetails, Converter={StaticResource BoolToVisibility}}">
                 <Button x:Name="QueueDetailsButton" Command="{Binding ToggleQueueDetailsCommand}" Padding="6,1">
                     <TextBlock Text="{Binding FileOperationQueueStatusText, Mode=OneWay}" />

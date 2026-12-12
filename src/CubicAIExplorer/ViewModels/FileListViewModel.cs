@@ -1178,7 +1178,58 @@ public partial class FileListViewModel : ObservableObject, IDisposable
     public void UpdateSelectionStatus()
     {
         StatusText = BuildSelectionStatusText();
+        OnPropertyChanged(nameof(SelectionCountText));
+        OnPropertyChanged(nameof(SelectionSizeText));
+        OnPropertyChanged(nameof(CurrentItemText));
+        OnPropertyChanged(nameof(StatusMessage));
     }
+
+    // Status bar fields laid out like the original: "2/14 Selected",
+    // "46 KB / 913 KB" (selected size / folder size) and, on the right, the
+    // focused item's type, modified time and size.
+    public string SelectionCountText => $"{SelectedItems.Count}/{ItemCount} Selected";
+
+    public string SelectionSizeText
+        => $"{FormatStatusSize(SumFileSizes(SelectedItems))} / {FormatStatusSize(SumFileSizes(Items))}";
+
+    public string CurrentItemText
+    {
+        get
+        {
+            if (SelectedItems.Count > 1)
+                return $"{SelectedItems.Count} Selected | Total Size: {FormatStatusSize(SumFileSizes(Items))}";
+
+            var item = SelectedItems.Count == 1 ? SelectedItems[0] : SelectedItem;
+            if (item == null)
+                return string.Empty;
+
+            var size = item.ItemType == FileSystemItemType.File ? item.Size : 0;
+            return $"{item.TypeDescription} | {item.DateModified:G} | {FormatStatusSize(size)}";
+        }
+    }
+
+    /// <summary>Transient message (last transfer result) shown beside the selection fields.</summary>
+    public string StatusMessage => TransferSummary ?? string.Empty;
+
+    private static long SumFileSizes(IEnumerable<FileSystemItem> items)
+    {
+        long total = 0;
+        foreach (var item in items)
+        {
+            if (item.ItemType == FileSystemItemType.File)
+                total += item.Size;
+        }
+
+        return total;
+    }
+
+    private static string FormatStatusSize(long bytes) => bytes switch
+    {
+        >= 1024L * 1024 * 1024 => $"{bytes / (1024.0 * 1024 * 1024):F2} GB",
+        >= 1024 * 1024 => $"{bytes / (1024.0 * 1024):F2} MB",
+        > 1024 => $"{bytes / 1024.0:F0} KB",
+        _ => $"{bytes} Bytes"
+    };
 
     private string BuildSelectionStatusText()
     {

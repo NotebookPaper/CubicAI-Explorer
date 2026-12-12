@@ -198,6 +198,25 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public string CurrentPanePath => CurrentPaneTab?.CurrentPath ?? string.Empty;
     public bool IsLeftPaneActive => !IsRightPaneActive;
     public string CurrentPaneLabel => IsRightPaneActive && IsDualPaneMode ? "Right Pane" : "Left Pane";
+
+    /// <summary>
+    /// Status-bar message slot. Routine selection text is shown by the dedicated
+    /// selection fields, so this only surfaces transient messages (transfer results,
+    /// command feedback).
+    /// </summary>
+    public string StatusMessage
+    {
+        get
+        {
+            var pane = CurrentPaneFileList;
+            if (pane != null && StatusText == pane.StatusText)
+                return pane.StatusMessage;
+
+            return StatusText == "Ready" ? string.Empty : StatusText;
+        }
+    }
+
+    partial void OnStatusTextChanged(string value) => OnPropertyChanged(nameof(StatusMessage));
     public string LeftPaneStatusText => ActiveTab?.FileList.StatusText ?? "Ready";
     public string RightPaneStatusText => _rightPaneTab?.FileList.StatusText ?? "Ready";
     public bool HasDropStackItems => DropStackItems.Count > 0;
@@ -2218,6 +2237,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CurrentPanePath));
         OnPropertyChanged(nameof(IsLeftPaneActive));
         OnPropertyChanged(nameof(CurrentPaneLabel));
+        OnPropertyChanged(nameof(StatusMessage));
         OnPropertyChanged(nameof(LeftPaneStatusText));
         OnPropertyChanged(nameof(RightPaneStatusText));
         RaiseCurrentPaneCommandProperties();
