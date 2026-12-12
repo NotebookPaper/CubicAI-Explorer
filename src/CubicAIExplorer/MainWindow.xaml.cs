@@ -1639,6 +1639,30 @@ public partial class MainWindow : Window
 
     private void Fullscreen_Click(object sender, RoutedEventArgs e) => ToggleFullscreen();
 
+    private void AlwaysOnTop_Click(object sender, RoutedEventArgs e)
+        => Topmost = sender is MenuItem { IsChecked: true };
+
+    // Tools > Map / Disconnect Network Drive: the standard Windows dialogs, as in the original.
+    private const int ResourceTypeDisk = 1;
+
+    [DllImport("mpr.dll")]
+    private static extern int WNetConnectionDialog(IntPtr hwnd, int type);
+
+    [DllImport("mpr.dll")]
+    private static extern int WNetDisconnectDialog(IntPtr hwnd, int type);
+
+    private void MapNetworkDrive_Click(object sender, RoutedEventArgs e)
+    {
+        WNetConnectionDialog(new WindowInteropHelper(this).Handle, ResourceTypeDisk);
+        ViewModel.ReloadDrives();
+    }
+
+    private void DisconnectNetworkDrive_Click(object sender, RoutedEventArgs e)
+    {
+        WNetDisconnectDialog(new WindowInteropHelper(this).Handle, ResourceTypeDisk);
+        ViewModel.ReloadDrives();
+    }
+
     private void DuplicateActiveTab_Click(object sender, RoutedEventArgs e)
     {
         if (ViewModel.ActiveTab != null)

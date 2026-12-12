@@ -321,6 +321,7 @@
                 </MenuItem>
                 <Separator />
                 <MenuItem Header="D_ual Pane" InputGestureText="F6" IsChecked="{Binding IsDualPaneMode, Mode=OneWay}" Command="{Binding ToggleDualPaneCommand}" />
+                <MenuItem Header="Always On _Top" IsCheckable="True" Click="AlwaysOnTop_Click" />
                 <MenuItem Header="_Fullscreen" InputGestureText="F11" Click="Fullscreen_Click">
                     <MenuItem.Icon><Image Source="Resources/Toolbar/16/fullscreen.png" Width="16" Height="16" /></MenuItem.Icon>
                 </MenuItem>
@@ -344,6 +345,11 @@
                 <MenuItem x:Name="StartupSessionMenuItem" Header="_Startup Session" />
             </MenuItem>
             <MenuItem x:Name="ToolsMenuItem" Header="_Tools">
+                <MenuItem Header="_Map Network Drive..." Click="MapNetworkDrive_Click">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/globe_network.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="_Disconnect Network Drive..." Click="DisconnectNetworkDrive_Click" />
+                <Separator />
                 <MenuItem Header="_Split File..." Command="{Binding OpenSplitFileToolCommand}" />
                 <MenuItem Header="_Join File..." Command="{Binding OpenJoinFileToolCommand}" />
                 <MenuItem Header="_Checksum..." Command="{Binding OpenChecksumToolCommand}" />

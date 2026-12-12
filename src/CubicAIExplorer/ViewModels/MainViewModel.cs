@@ -1547,6 +1547,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    // Rebuilds the drive bar and tree roots (after mapping or disconnecting a network drive).
+    public void ReloadDrives()
+    {
+        LoadDrives();
+        RefreshCurrentPaneState();
+    }
+
     [RelayCommand]
     private void NavigateToDrive(FileSystemItem? drive)
     {
