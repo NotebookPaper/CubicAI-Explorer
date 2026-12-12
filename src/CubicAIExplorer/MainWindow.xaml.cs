@@ -182,6 +182,26 @@ public partial class MainWindow : Window
             return;
         }
 
+        // The original's ArrowBrowse default: in Details view, Left goes up a folder
+        // and Right enters the selected folder.
+        if ((e.Key == Key.Left || e.Key == Key.Right) && Keyboard.Modifiers == ModifierKeys.None
+            && (FileListView.IsKeyboardFocusWithin || RightPaneListView.IsKeyboardFocusWithin)
+            && Keyboard.FocusedElement is not TextBox
+            && ViewModel.CurrentPaneFileList is { ViewMode: "Details" } arrowFileList)
+        {
+            if (e.Key == Key.Left)
+            {
+                ViewModel.NavigateUpCommand.Execute(null);
+                e.Handled = true;
+            }
+            else if (arrowFileList.SelectedItem is { ItemType: FileSystemItemType.Directory } folder)
+            {
+                arrowFileList.OpenItemCommand.Execute(folder);
+                e.Handled = true;
+            }
+            return;
+        }
+
         // Enter: open selected item (only when file list has focus)
         if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None
             && (FileListView.IsKeyboardFocusWithin || RightPaneListView.IsKeyboardFocusWithin))
@@ -2710,6 +2730,7 @@ public partial class MainWindow : Window
             boundField.SelectAllRequested -= FileListViewModel_SelectAllRequested;
             boundField.InvertSelectionRequested -= FileListViewModel_InvertSelectionRequested;
             boundField.InlineRenameRequested -= FileListViewModel_InlineRenameRequested;
+            boundField.RevealItemRequested -= FileListViewModel_RevealItemRequested;
             boundField.ViewModeChanged -= FileListViewModel_ViewModeChanged;
             boundField.PropertiesRequested -= FileListViewModel_PropertiesRequested;
             boundField.SearchPanelOpened -= FileListViewModel_SearchPanelOpened;
@@ -2722,6 +2743,7 @@ public partial class MainWindow : Window
             boundField.SelectAllRequested += FileListViewModel_SelectAllRequested;
             boundField.InvertSelectionRequested += FileListViewModel_InvertSelectionRequested;
             boundField.InlineRenameRequested += FileListViewModel_InlineRenameRequested;
+            boundField.RevealItemRequested += FileListViewModel_RevealItemRequested;
             boundField.ViewModeChanged += FileListViewModel_ViewModeChanged;
             boundField.PropertiesRequested += FileListViewModel_PropertiesRequested;
             boundField.SearchPanelOpened += FileListViewModel_SearchPanelOpened;
@@ -2730,6 +2752,25 @@ public partial class MainWindow : Window
             ApplyGrouping(targetListView, boundField);
             UpdateSortIndicators(targetListView, boundField);
         }
+    }
+
+    private void FileListViewModel_RevealItemRequested(object? sender, FileSystemItem item)
+    {
+        var listView = sender == _boundRightFileListViewModel ? RightPaneListView : FileListView;
+        // Take the keyboard caret along only when the list had it (or nothing has it,
+        // which is where focus lands once the old rows are gone).
+        var moveFocus = listView.IsKeyboardFocusWithin || Keyboard.FocusedElement is null or Window;
+
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!listView.Items.Contains(item))
+                return;
+
+            listView.ScrollIntoView(item);
+            listView.UpdateLayout();
+            if (moveFocus && listView.ItemContainerGenerator.ContainerFromItem(item) is ListViewItem container)
+                container.Focus();
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private void FileListViewModel_SelectAllRequested(object? sender, EventArgs e)

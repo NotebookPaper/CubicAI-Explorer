@@ -156,6 +156,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
     public event EventHandler? SelectAllRequested;
     public event EventHandler? InvertSelectionRequested;
     public event EventHandler<FileSystemItem>? InlineRenameRequested;
+    public event EventHandler<FileSystemItem>? RevealItemRequested;
     public event EventHandler<string>? ViewModeChanged;
     public event EventHandler<FileSystemItem>? PropertiesRequested;
     public event EventHandler? SearchPanelOpened;
@@ -398,6 +399,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
             _allItems = items.ToList();
             ApplyFilter();
+            SelectFolderJustLeft();
         }
         catch (OperationCanceledException)
         {
@@ -417,6 +419,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
             _allItems = items.ToList();
             ApplyFilter();
+            SelectFolderJustLeft();
         }
         catch (OperationCanceledException)
         {
@@ -446,11 +449,32 @@ public partial class FileListViewModel : ObservableObject, IDisposable
         oldCts?.Dispose();
         cancellationToken = _loadDirectoryCts.Token;
 
+        _folderJustLeft = pathChanged ? CurrentPath : null;
         CurrentPath = path;
         Items.Clear();
         ItemCount = 0;
         UpdateSelectionStatus();
         return true;
+    }
+
+    private string? _folderJustLeft;
+
+    // The original's SelectPreviousFolder default: after Folder Up / Back, the folder
+    // that was just left is the selected item in the new listing.
+    private void SelectFolderJustLeft()
+    {
+        var previous = _folderJustLeft?.TrimEnd('\\');
+        _folderJustLeft = null;
+        if (string.IsNullOrEmpty(previous))
+            return;
+
+        var item = Items.FirstOrDefault(i => i.ItemType == FileSystemItemType.Directory
+            && string.Equals(i.FullPath.TrimEnd('\\'), previous, StringComparison.OrdinalIgnoreCase));
+        if (item == null)
+            return;
+
+        SelectedItem = item;
+        RevealItemRequested?.Invoke(this, item);
     }
 
     private void CancelPendingDirectoryLoad()
