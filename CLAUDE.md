@@ -163,7 +163,9 @@ The main window is deliberately shaped like the original's default layout. Keep 
   centres on browse, Folder Up / Back select the folder just left, Left/Right browse in Details view, one click
   opens a folder bookmark, tabs share one fitted width (200px max)
 - Toolbar icons are the original CubicExplorer PNGs in `Resources/Toolbar/` (MPL 1.1, see the NOTICE there)
-- Palette is defined once at the top of `App.xaml` (flat `#DFEAF8` chrome, white borderless panels)
+- Palette is defined once at the top of `App.xaml` (flat `#DFEAF8` chrome, white borderless panels); the colours are
+  the original's default "Chrome" skin (`Source/Components/SpSkins/SpTBXChromeSkin.pas`, BGR hex), and the pixel
+  metrics (25px strips, 18px captions, 17px rows, 24px tree indent) are tabulated in `docs/fidelity-review.md`
 
 ## Reference Material
 

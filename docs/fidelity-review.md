@@ -58,6 +58,11 @@ Menus, shortcuts and the status bar were also organised differently, so muscle m
 | 27 | File list selection look | `FullRowSelect` off: only the name (icon + label) is highlighted, the other columns stay plain | Stock WPF full-row highlight | TODO — needs a custom `ListViewItem` template that also works for List and Tiles; not something to do blind, wants a Windows session |
 | 28 | File list background menu | The shell background menu with CE's own items merged in: View, Arrange By, Group By, Refresh, Paste, Paste Shortcut, Copy Path, Create Symbolic Link | The plain shell background menu (or the rewrite's own menu when shell menus are off) | TODO (means inserting items into the native `HMENU` in `ShellContextMenuHelper`) |
 | 29 | New tab location | New tabs open at My Computer (`NewTabType` 2) | New tabs open at the startup folder or the user profile | WONTFIX for now (the rewrite has no virtual-folder view) |
+| 30 | Menu and popup colours | Chrome skin: popup body `#F2F7FD` with a `#B2B2B2` border, hot item `#A9C9F9`, menu-bar hot item `#F2F6FB` / `#CFD6DE` | Stock WPF menu look | TODO — needs full `MenuItem` templates (four roles); not something to write blind |
+| 31 | Tiles icon size | 48px shell icons | The shell's 32px icon centred in a 48px box | TODO (needs `SHGetImageList` / `SHIL_EXTRALARGE` in `ShellIconService`) |
+| 32 | Tree selection extent | Only the label is highlighted, the icon stays plain | Icon + label highlighted | TODO (goes with #27) |
+| 33 | Header alignment | The Size caption is right-aligned like its cells | All captions left-aligned | TODO (per-column `HeaderContainerStyle`; trivial once it can be looked at) |
+| 34 | Back / Forward history drop-downs, drive bar grip | Small arrow beside Back and Forward opens the history list; the drive bar has a grip | Absent | TODO |
 | 18 | Dockable/floating panels, toolbar customizer, skins, languages, text editor tab, plugins | Present | Absent | WONTFIX (out of scope for a look-and-feel pass) |
 
 ## Needs a Windows test
@@ -79,7 +84,7 @@ Everything marked FIXED compiles with 0 warnings / 0 errors, but please eyeball 
 - **Quickview (#16)**: the toolbar Quickview button, Ctrl+3, F7 and View → Panels → Quickview add a Quickview tab to the left panel group and select it; image / text / markdown previews render inside the narrower panel; closing it from the caption X or the same shortcuts removes the tab.
 - **Address bar (#17a)**: starts in text mode showing the full path with folder icon; typing + Enter navigates and focus moves to the file list; Esc restores the path; clicking elsewhere leaves the box without focus jumping back; the breadcrumb button switches to breadcrumbs and the text button switches back, and the choice survives a restart; in breadcrumb mode clicking the empty part or Alt+D gives a temporary text box that reverts on Enter/Esc/focus loss; the Go button navigates to what was typed.
 - **Trees (#17b)**: both trees draw dotted connector lines and +/- boxes; expanding/collapsing by clicking the box works; selection highlight covers icon + text; lazy-loaded folders still expand; bookmark drag-and-drop before/into/after markers still line up. Known limitation: a connector line is not redrawn after a pure reorder until the branch is collapsed and re-expanded (adding and removing siblings is handled, see pass 2).
-- **Panel toolbars (#17c)**: Stack and Searches panels have icon toolbars with tooltips; drive buttons and the bookmarks toolbar (View → Toolbars → Bookmarks) are flat with the warm hover; dragging a bookmark along the bookmarks toolbar still shows the insertion mark.
+- **Panel toolbars (#17c)**: Stack and Searches panels have icon toolbars with tooltips; drive buttons and the bookmarks toolbar (View → Toolbars → Bookmarks) are flat with the white hover (pass 4); dragging a bookmark along the bookmarks toolbar still shows the insertion mark.
 - **Pass 2 fixes (code review)**: navigate through several folders by double-clicking in text mode — the address suggestion list must never open by itself, and the first click after a navigation must land where it was aimed; typing in the box still offers suggestions; type half a path, Alt+Tab away and back — the text is still there and the box still has focus; clicking elsewhere in the window still resets it to the current folder. Add a bookmark with Ctrl+B while the Stack or Filters tab is in front — the Bookmarks tab comes forward and the new bookmark is selected. Add a bookmark / create a folder so it becomes the last sibling — the previous last item's connector line now continues down to it; delete the last sibling — the new last item's line stops at it.
 - **Folder tree (#17, pass 3)**: expand a couple of unrelated branches with the + boxes, then browse somewhere else (double-click in the file list, address bar, a bookmark) — every branch not leading to the new folder closes and the new folder sits in the vertical middle of the tree; a deep folder whose name runs off the right edge is pulled to the left edge. Clicking a node in the tree does the same without the tree jumping under the mouse in a confusing way. Right-clicking a node must not collapse anything. Middle-click a node opens it in a new tab. Switching tabs re-syncs (and collapses) the tree.
 - **Select previous folder / arrow browse (#21)**: enter a folder, press Backspace — the folder you left is selected, scrolled into view, and Down/Up continue from it (this is the part most likely to need a tweak: the handler focuses the row only if the list had keyboard focus or nothing had it). Same after Alt+Left and after double-clicking empty space. In Details view Left goes up and Right enters the selected folder; in List/Tiles the arrows move normally; arrows inside the inline-rename box and the address bar are unaffected.
@@ -133,6 +138,69 @@ Thumbnails / Large / Small icon view styles.
 
 Found on the way, not fixed: the drive bar and tree roots are only read at startup, so a USB drive plugged in
 later does not appear (Map / Disconnect Network Drive now reload them; nothing else does).
+
+## Pass 4 — visual polish
+
+Two sources, both exact rather than eyeballed:
+
+- **Colours**: the original's default skin is `Chrome` (`settings.xml` → `<Skin>Chrome</Skin>`), defined in
+  `Source/Components/SpSkins/SpTBXChromeSkin.pas`. Delphi colours are `$BBGGRR`, so `$f8eadf` is `#DFEAF8`.
+- **Metrics**: pixel scans of `screenshots/overview.png`, `filters.png`, `tiles.png` (940x652, 100% DPI, client
+  area starts at x=8, y=30). `Main.dfm` only carries design-time sizes (`TopToolDock` 59px, which the scan
+  confirms); the first-run window size comes from the shipped `settings.xml` (916x669).
+
+| Element | Original | Rewrite before | Now |
+|---------|----------|----------------|-----|
+| Toolbar button hover | white → `#ECF3FB`, border `#D3DAED` | gold `#FDEEB3` / `#E5C365` | as original |
+| Toolbar button pressed | `#F3F7FD` → `#E3ECF8`, border `#B2B2B2` | gold `#FBDB8C` | as original |
+| Current view style button | blue `#ACCCFC` → `#98BCE7`, border `#A8A8B0`; darker when hovered | gold; lost its latch colour on hover | as original (latched via `Tag="Checked"`) |
+| Separators, grips | `#B2B2B2`, inset 5px top and bottom | blue-grey, inset 3px | as original |
+| Tab strip | 25px, gradient `#98BCE7` → `#8CADD5`, `#708298` line above and below, tabs start 2px in | 26px flat `#91B3DD`, line below only | as original |
+| Inactive tab | border `#95ADCB`, hot `#C6D6EA`, same top edge as the selected tab | border `#708298`, 1px lower | as original |
+| Tab close glyph | grey `#6D6D6D` | black | as original |
+| Gap under the tab strip | 3px of chrome | none | 3px |
+| Panel caption | 18px, text 2px in | 20px, text 4px in | as original |
+| Panel-group tabs | selected: chrome-coloured box with `#708298` sides and bottom; others: plain text and a 9px `#B2B2B2` divider | selected: white box; no dividers | as original |
+| In-page toolbars (Edit, drive bar, panel toolbars) | lighter along the top edge; drive bar 26px | flat; drive bar 22px | as original |
+| Tree | 24px per level, +/- box centred 12px in, 17px rows | 19px per level, 18px (Bookmarks) / 20px (Folders) rows | as original |
+| Details header | flat `#F2F7FD`, `#E0E0E0` rules, captions left, 23px | stock WPF header, captions centred | as original (hover uses the skin's white lift) |
+| File rows | 17px apart, icon 4px in, name 4px after it | about 20px, icon 11px in | 17px (Details and List) |
+| Tiles | 218x58 tiles, name / size / type in the list font | bold name over small grey type, 16px icon scaled to 32 | original layout, native 32px icon (#31) |
+| Status bar | 25px, `#B2B2B2` dividers, size grip | about 22px, theme dividers, no grip | as original |
+| Menu row | 25px | about 19px | padded to about 25px |
+| First-run window | 916x669, left column 241px | 1100x700, 230px | as original (only without a saved window position) |
+
+Checked and already right: chrome `#DFEAF8`, menu/caption/status gradients (`#F2F7FD` → `#DFEAF8`, two were a
+shade off and now use the skin's values), 5px splitters in the chrome colour, address box border `#8CADD5` and
+22px height, toolbar button pitch (31px large / 23px small), 200px tabs, dotted tree lines `#A0A0A0`, toolbar
+contents (the `.dfm` Navigation toolbar is Back / Forward / Folder Up / Refresh · Add Tab / Close Tab · Text
+Editor / File Search — the screenshots show a later, customised set).
+
+Self-review of the pass 4 commits found one thing worth changing: the status bar divider style was based on the
+theme's separator style and assumed its template honours `Background`; it now has its own template.
+
+Needs a Windows test (pass 4) — all of it is XAML that only the build has seen:
+
+- **Hover colours**: toolbar buttons, panel caption X and tab X lift to white with a pale border; pressing darkens
+  slightly; the current view-style button is blue and stays blue (a little darker) under the mouse.
+- **Tab strip**: 25px high with a dark line above and below; the selected tab is open at the bottom and all tabs
+  share one top edge; the close X is grey; tab titles are not clipped vertically.
+- **Panel group tabs**: the selected tab is a pale-blue box hanging from the line, the others are bare captions
+  with a short grey divider after each; no doubled line between the selected tab and its left neighbour.
+- **Captions and gap**: captions are 18px and the X is not clipped; there is a 3px pale band between the tab strip
+  and the panels and no white showing anywhere the window background used to show through (the root panel is
+  now chrome-coloured — look at the search bar row and the area behind the panels).
+- **Trees**: 24px indent; connector lines meet the +/- boxes and reach the icons; rows are 17px and text is not
+  clipped; bookmark drag markers still line up; browsing still centres the folder (the scroll code's expander
+  width constant changed with the indent).
+- **File list**: header captions are left-aligned on a flat pale header; dragging a column edge resizes it and
+  double-clicking the edge auto-sizes (the header template was replaced, so the gripper is new); clicking a
+  header still sorts and shows the arrow; dragging a header to reorder still works; rows are 17px with a fill-only
+  selection (no outline); inline rename (F2) still lands on the name; List rows are 17px; Tiles show a crisp
+  32px icon with name / size / type and folders show two lines.
+- **Status bar**: 25px, grey dividers visible, resize grip in the corner and nothing drawn underneath it; the
+  grip disappears when maximized / fullscreen.
+- **First run**: with no `settings.json` the window opens at 916x669 with a 241px left column.
 
 ## Notes for whoever resumes this
 
