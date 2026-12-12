@@ -72,7 +72,7 @@ public sealed class SettingsService : IDisposable
                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                 using var reader = new StreamReader(stream);
                 var json = reader.ReadToEnd();
-                return JsonSerializer.Deserialize<UserSettings>(json) ?? new UserSettings();
+                return DeserializeSettings(json);
             }
             catch (IOException) when (i < 2)
             {
@@ -87,6 +87,19 @@ public sealed class SettingsService : IDisposable
         return new UserSettings();
     }
 
+    private static UserSettings DeserializeSettings(string json)
+    {
+        var settings = JsonSerializer.Deserialize<UserSettings>(json) ?? new UserSettings();
+
+        // A missing property deserializes to the current default, so a file written
+        // before the original-style panel layout can only be recognised by the key
+        // being absent. Such files get the original arrangement once.
+        if (!json.Contains($"\"{nameof(UserSettings.LayoutVersion)}\"", StringComparison.Ordinal))
+            settings.ApplyOriginalLayoutDefaults();
+
+        return settings;
+    }
+
     private static async Task<UserSettings> LoadCoreAsync(string path)
     {
         if (!File.Exists(path))
@@ -99,7 +112,7 @@ public sealed class SettingsService : IDisposable
                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                 using var reader = new StreamReader(stream);
                 var json = await reader.ReadToEndAsync().ConfigureAwait(false);
-                return JsonSerializer.Deserialize<UserSettings>(json) ?? new UserSettings();
+                return DeserializeSettings(json);
             }
             catch (IOException) when (i < 2)
             {

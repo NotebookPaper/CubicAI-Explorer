@@ -24,17 +24,42 @@ public sealed class UserSettings
     public bool StartWithPreview { get; set; }
     public bool UseShellContextMenu { get; set; } = true;
 
+    /// <summary>
+    /// Version of the default panel arrangement these settings were written with.
+    /// Files saved before the original-style layout have no value; see
+    /// <see cref="ApplyOriginalLayoutDefaults"/>.
+    /// </summary>
+    public int LayoutVersion { get; set; } = CurrentLayoutVersion;
+
+    public const int CurrentLayoutVersion = 1;
+
+    /// <summary>
+    /// One-time reset to the original CubicExplorer arrangement: Bookmarks and Stack
+    /// tabs above Folders, no bookmarks toolbar, no Recent/Searches panels. Everything
+    /// stays switchable from the View menu.
+    /// </summary>
+    public void ApplyOriginalLayoutDefaults()
+    {
+        ShowFolders = true;
+        ShowBookmarks = true;
+        ShowDropStack = true;
+        ShowBookmarksBar = false;
+        ShowRecentFolders = false;
+        ShowSavedSearches = false;
+        LayoutVersion = CurrentLayoutVersion;
+    }
+
     // UI Visibility
     public bool ShowToolbar { get; set; } = true;
     public bool ShowAddressBar { get; set; } = true;
     public bool ShowStatusBar { get; set; } = true;
     public bool ShowDrives { get; set; } = true;
     public bool ShowTabs { get; set; } = true;
-    public bool ShowRecentFolders { get; set; } = true;
+    public bool ShowRecentFolders { get; set; }
     public bool ShowBookmarks { get; set; } = true;
-    public bool ShowBookmarksBar { get; set; } = true;
-    public bool ShowSavedSearches { get; set; } = true;
-    public bool ShowDropStack { get; set; }
+    public bool ShowBookmarksBar { get; set; }
+    public bool ShowSavedSearches { get; set; }
+    public bool ShowDropStack { get; set; } = true;
     public bool ShowFolders { get; set; } = true;
     public List<ExternalTool> ExternalTools { get; set; } = [];
     public NameMatchMode FilterMatchMode { get; set; } = NameMatchMode.Contains;
@@ -46,7 +71,7 @@ public sealed class UserSettings
     public bool AddressBarEditMode { get; set; }
 
     // Window State
-    public double SidebarWidth { get; set; } = 250;
+    public double SidebarWidth { get; set; } = 230;
     public double PreviewWidth { get; set; } = 300;
     public List<string> OpenTabs { get; set; } = [];
     public List<TabItem> OpenTabItems { get; set; } = [];

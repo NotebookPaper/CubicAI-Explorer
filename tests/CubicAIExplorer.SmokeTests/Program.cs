@@ -2572,7 +2572,9 @@ internal static class Program
         Assert(settings.FilterMatchMode == NameMatchMode.Contains, "Filter mode should default to contains.");
         Assert(settings.SearchMatchMode == NameMatchMode.Contains, "Search mode should default to contains.");
         Assert(!settings.ClearFilterOnFolderChange, "Clear-on-navigation should be off by default.");
-        Assert(settings.ShowBookmarksBar, "Bookmarks bar should be visible by default.");
+        Assert(!settings.ShowBookmarksBar, "Bookmarks bar should be hidden by default, as in the original layout.");
+        Assert(settings.ShowBookmarks && settings.ShowDropStack && settings.ShowFolders, "Bookmarks, Stack and Folders panels should be visible by default.");
+        Assert(!settings.ShowRecentFolders && !settings.ShowSavedSearches, "Recent and Searches panels should be opt-in.");
         Assert(settings.FilterHistory.Count == 0, "Filter history should default to empty.");
         Assert(settings.DetailsColumns.Count == 0, "Column settings should default to empty so the app can supply defaults.");
         Assert(settings.ManualSortFolders.Count == 0, "Manual folder sort metadata should default to empty.");
