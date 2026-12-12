@@ -85,6 +85,7 @@ public partial class MainWindow : Window
         _bookmarkHoverExpandTimer.Tick += BookmarkHoverExpandTimer_Tick;
         DataContextChanged += MainWindow_DataContextChanged;
         PreviewKeyDown += MainWindow_PreviewKeyDown;
+        PreviewMouseDown += MainWindow_PreviewMouseDown;
         Closing += MainWindow_Closing;
         Loaded += MainWindow_Loaded;
         SizeChanged += MainWindow_SizeChanged;
@@ -106,57 +107,49 @@ public partial class MainWindow : Window
 
     private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        // Ctrl+1: focus folder tree
-        if (e.Key == Key.D1 && Keyboard.Modifiers == ModifierKeys.Control)
+        // Ctrl+1..5 toggle the panels, in the original's order:
+        // Folders, Bookmarks, Quickview, Filters, Stack.
+        if (Keyboard.Modifiers == ModifierKeys.Control)
         {
-            FolderTree.Focus();
-            e.Handled = true;
-            return;
-        }
-
-        // Ctrl+2: focus left file pane
-        if (e.Key == Key.D2 && Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            ViewModel.ActivateLeftPane();
-            FileListView.Focus();
-            e.Handled = true;
-            return;
-        }
-
-        // Ctrl+3: focus right file pane (or left pane when dual-pane is disabled)
-        if (e.Key == Key.D3 && Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            if (ViewModel.IsDualPaneMode && ViewModel.RightPaneTab != null)
+            switch (e.Key)
             {
-                ViewModel.ActivateRightPane();
-                RightPaneListView.Focus();
+                case Key.D1:
+                    ViewModel.IsFoldersVisible = !ViewModel.IsFoldersVisible;
+                    e.Handled = true;
+                    return;
+                case Key.D2:
+                    ViewModel.IsBookmarksVisible = !ViewModel.IsBookmarksVisible;
+                    e.Handled = true;
+                    return;
+                case Key.D3:
+                    ViewModel.TogglePreviewCommand.Execute(null);
+                    e.Handled = true;
+                    return;
+                case Key.D4:
+                    FilterTextBox.Focus();
+                    FilterTextBox.SelectAll();
+                    e.Handled = true;
+                    return;
+                case Key.D5:
+                    ViewModel.IsDropStackVisible = !ViewModel.IsDropStackVisible;
+                    e.Handled = true;
+                    return;
             }
-            else
-            {
-                ViewModel.ActivateLeftPane();
-                FileListView.Focus();
-            }
+        }
+
+        // Ctrl+Tab / Ctrl+Shift+Tab: next / previous tab
+        if (e.Key == Key.Tab && (Keyboard.Modifiers & ModifierKeys.Control) != 0
+            && (Keyboard.Modifiers & ModifierKeys.Alt) == 0)
+        {
+            SelectAdjacentTab(forward: (Keyboard.Modifiers & ModifierKeys.Shift) == 0);
             e.Handled = true;
             return;
         }
 
-        // Ctrl+4: focus preview panel
-        if (e.Key == Key.D4 && Keyboard.Modifiers == ModifierKeys.Control)
+        // F11: fullscreen
+        if (e.Key == Key.F11 && Keyboard.Modifiers == ModifierKeys.None)
         {
-            if (!ViewModel.IsPreviewVisible)
-                ViewModel.TogglePreviewCommand.Execute(null);
-
-            Dispatcher.BeginInvoke(() => PreviewPanel.Focus(),
-                System.Windows.Threading.DispatcherPriority.Input);
-            e.Handled = true;
-            return;
-        }
-
-        // Ctrl+F: focus filter bar
-        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            FilterTextBox.Focus();
-            FilterTextBox.SelectAll();
+            ToggleFullscreen();
             e.Handled = true;
             return;
         }
@@ -190,6 +183,46 @@ public partial class MainWindow : Window
                 ViewModel.CurrentPaneFileList!.OpenItemCommand.Execute(item);
                 e.Handled = true;
             }
+        }
+    }
+
+    private WindowState _stateBeforeFullscreen;
+    private WindowStyle _styleBeforeFullscreen;
+    private bool _isFullscreen;
+
+    private void ToggleFullscreen()
+    {
+        if (!_isFullscreen)
+        {
+            _stateBeforeFullscreen = WindowState;
+            _styleBeforeFullscreen = WindowStyle;
+            // Leave the maximized state first so the borderless window covers the taskbar.
+            WindowState = WindowState.Normal;
+            WindowStyle = WindowStyle.None;
+            WindowState = WindowState.Maximized;
+            _isFullscreen = true;
+        }
+        else
+        {
+            WindowStyle = _styleBeforeFullscreen;
+            WindowState = WindowState.Normal;
+            WindowState = _stateBeforeFullscreen;
+            _isFullscreen = false;
+        }
+    }
+
+    private void MainWindow_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        // Mouse back / forward buttons walk the folder history.
+        if (e.ChangedButton == MouseButton.XButton1)
+        {
+            ViewModel.GoBackCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.ChangedButton == MouseButton.XButton2)
+        {
+            ViewModel.GoForwardCommand.Execute(null);
+            e.Handled = true;
         }
     }
 

@@ -107,6 +107,8 @@
         <KeyBinding Key="Y" Modifiers="Ctrl" Command="{Binding RedoCommand}" />
         <KeyBinding Key="Z" Modifiers="Ctrl+Shift" Command="{Binding RedoCommand}" />
         <KeyBinding Key="C" Modifiers="Ctrl" Command="{Binding CopyCommand}" />
+        <KeyBinding Key="Insert" Modifiers="Ctrl" Command="{Binding CopyCommand}" />
+        <KeyBinding Key="Insert" Modifiers="Shift" Command="{Binding PasteCommand}" />
         <KeyBinding Key="X" Modifiers="Ctrl" Command="{Binding CutCommand}" />
         <KeyBinding Key="V" Modifiers="Ctrl" Command="{Binding PasteCommand}" />
         <KeyBinding Key="D" Modifiers="Ctrl" Command="{Binding CurrentPaneFileList.DuplicateCommand}" />
@@ -115,14 +117,19 @@
         <KeyBinding Key="Delete" Modifiers="Shift" Command="{Binding PermanentDeleteCommand}" />
         <KeyBinding Key="F2" Command="{Binding RenameCommand}" />
         <KeyBinding Key="F5" Command="{Binding RefreshCommand}" />
+        <KeyBinding Key="F5" Modifiers="Shift" Command="{Binding RefreshCommand}" />
         <KeyBinding Key="N" Modifiers="Ctrl" Command="{Binding NewFolderCommand}" />
+        <KeyBinding Key="N" Modifiers="Ctrl+Shift" Command="{Binding NewFileCommand}" />
         <KeyBinding Key="A" Modifiers="Ctrl" Command="{Binding SelectAllCommand}" />
         <KeyBinding Key="A" Modifiers="Ctrl+Shift" Command="{Binding CurrentPaneFileList.InvertSelectionCommand}" />
         <KeyBinding Key="BrowserBack" Command="{Binding GoBackCommand}" />
         <KeyBinding Key="BrowserForward" Command="{Binding GoForwardCommand}" />
+        <KeyBinding Key="Left" Modifiers="Alt" Command="{Binding GoBackCommand}" />
+        <KeyBinding Key="Right" Modifiers="Alt" Command="{Binding GoForwardCommand}" />
         <KeyBinding Key="Back" Command="{Binding NavigateUpCommand}" />
         <KeyBinding Key="Return" Modifiers="Alt" Command="{Binding ShowPropertiesCommand}" />
         <KeyBinding Key="E" Modifiers="Ctrl" Command="{Binding SearchInFolderCommand}" />
+        <KeyBinding Key="F" Modifiers="Ctrl" Command="{Binding SearchInFolderCommand}" />
         <KeyBinding Key="F6" Command="{Binding ToggleDualPaneCommand}" />
         <KeyBinding Key="F7" Command="{Binding TogglePreviewCommand}" />
     </Window.InputBindings>
