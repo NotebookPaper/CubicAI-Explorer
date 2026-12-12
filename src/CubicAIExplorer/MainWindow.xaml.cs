@@ -2278,6 +2278,59 @@ public partial class MainWindow : Window
         }
     }
 
+    // --- Tab strip mouse behaviour (matches the original tab bar) ---
+
+    private void TabStrip_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        var source = e.OriginalSource as DependencyObject;
+        if (FindVisualParent<ButtonBase>(source) != null)
+            return; // close / add / scroll buttons handle themselves
+
+        var tab = FindVisualParent<System.Windows.Controls.TabItem>(source)?.DataContext as TabViewModel;
+
+        // Middle-click closes the tab under the pointer.
+        if (e.ChangedButton == MouseButton.Middle)
+        {
+            if (tab != null)
+            {
+                ViewModel.CloseTabCommand.Execute(tab);
+                e.Handled = true;
+            }
+            return;
+        }
+
+        if (e.ChangedButton != MouseButton.Left || e.ClickCount != 2)
+            return;
+
+        // Double-click: close the tab (the shipped DblClickCloseTab default),
+        // or open a new tab when the empty part of the strip is hit.
+        if (tab != null)
+            ViewModel.CloseTabCommand.Execute(tab);
+        else
+            ViewModel.NewTabCommand.Execute(null);
+
+        e.Handled = true;
+    }
+
+    private void TabStrip_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (e.Delta == 0) return;
+        SelectAdjacentTab(forward: e.Delta > 0);
+        e.Handled = true;
+    }
+
+    private void SelectAdjacentTab(bool forward)
+    {
+        var tabs = ViewModel.Tabs;
+        if (tabs.Count < 2 || ViewModel.ActiveTab == null) return;
+
+        var index = tabs.IndexOf(ViewModel.ActiveTab);
+        if (index < 0) return;
+
+        var next = (index + (forward ? 1 : tabs.Count - 1)) % tabs.Count;
+        ViewModel.ActiveTab = tabs[next];
+    }
+
     private void TabHeaderScrollViewer_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
         UpdateTabStripAffordances();

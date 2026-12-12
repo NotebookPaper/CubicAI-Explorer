@@ -33,9 +33,34 @@
             <Setter Property="Background" Value="{StaticResource ClassicStatusBrush}" />
         </Style>
 
-        <Style TargetType="TabControl">
-            <Setter Property="Background" Value="#91B3DD" />
-            <Setter Property="BorderThickness" Value="0" />
+        <SolidColorBrush x:Key="TabBarBrush" Color="#91B3DD" />
+        <SolidColorBrush x:Key="TabInactiveBrush" Color="#A8C4E5" />
+        <SolidColorBrush x:Key="TabHotBrush" Color="#C2D6EE" />
+
+        <!-- Folder tab: square-shouldered, joined to its neighbours, selected tab merges with the page -->
+        <Style x:Key="MainTabItemStyle" TargetType="TabItem">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="Bd" Background="{StaticResource TabInactiveBrush}"
+                                BorderBrush="{StaticResource ClassicChromeBorderBrush}"
+                                BorderThickness="1,1,1,0" CornerRadius="2,2,0,0"
+                                Margin="0,3,-1,1" MinHeight="22" SnapsToDevicePixels="True">
+                            <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource TabHotBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource ClassicChromeBrush}" />
+                                <Setter TargetName="Bd" Property="Margin" Value="0,2,-1,0" />
+                                <Setter Property="Panel.ZIndex" Value="1" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style x:Key="ClassicPaneHeaderTextStyle" TargetType="TextBlock">
@@ -136,6 +161,7 @@
         <BitmapImage x:Key="IconUp" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/folder_up.png" />
         <BitmapImage x:Key="IconRefresh" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/refresh.png" />
         <BitmapImage x:Key="IconTabAdd" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/tab-add.png" />
+        <BitmapImage x:Key="IconTabAddSmall" UriSource="/CubicAIExplorer;component/Resources/Toolbar/16/tab-add.png" />
         <BitmapImage x:Key="IconTabClose" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/tab-close.png" />
         <BitmapImage x:Key="IconQuickview" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/image.png" />
         <BitmapImage x:Key="IconSearchLarge" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/find.png" />

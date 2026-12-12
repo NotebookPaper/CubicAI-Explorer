@@ -356,56 +356,62 @@
         </Border>
 
         <!-- Tab Bar -->
-        <DockPanel DockPanel.Dock="Top" Background="#91B3DD" Visibility="{Binding IsTabsVisible, Converter={StaticResource BoolToVisibility}}">
+        <DockPanel DockPanel.Dock="Top" Background="{StaticResource TabBarBrush}" Visibility="{Binding IsTabsVisible, Converter={StaticResource BoolToVisibility}}"
+                   PreviewMouseDown="TabStrip_PreviewMouseDown"
+                   PreviewMouseWheel="TabStrip_PreviewMouseWheel">
             <TabControl x:Name="TabsControl" ItemsSource="{Binding Tabs}" SelectedItem="{Binding ActiveTab}"
+                        ItemContainerStyle="{StaticResource MainTabItemStyle}"
                         Padding="0" Margin="0">
                 <TabControl.Template>
                     <ControlTemplate TargetType="TabControl">
-                        <Grid KeyboardNavigation.TabNavigation="Local">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
-                            </Grid.RowDefinitions>
-                            <DockPanel Grid.Row="0">
-                                <Button x:Name="TabOverflowButton"
-                                        DockPanel.Dock="Right"
-                                        Click="TabOverflowButton_Click"
-                                        Content="&gt;&gt;" FontSize="11" FontWeight="SemiBold" Padding="8,2" Margin="0,0,2,0"
-                                        ToolTip="More Tabs"
-                                        Background="Transparent" BorderThickness="0" Cursor="Hand"
-                                        Visibility="Collapsed">
-                                    <Button.ContextMenu>
-                                        <ContextMenu x:Name="TabOverflowMenu" />
-                                    </Button.ContextMenu>
-                                </Button>
-                                <Button x:Name="TabScrollRightButton"
-                                        DockPanel.Dock="Right"
-                                        Click="TabScrollRightButton_Click"
-                                        Content="&gt;" FontSize="11" FontWeight="SemiBold" Padding="8,2" Margin="0,0,2,0"
-                                        ToolTip="Scroll Tabs Right"
-                                        Background="Transparent" BorderThickness="0" Cursor="Hand"
-                                        Visibility="Collapsed" />
-                                <Button x:Name="TabScrollLeftButton"
-                                        DockPanel.Dock="Right"
-                                        Click="TabScrollLeftButton_Click"
-                                        Content="&lt;" FontSize="11" FontWeight="SemiBold" Padding="8,2" Margin="0,0,2,0"
-                                        ToolTip="Scroll Tabs Left"
-                                        Background="Transparent" BorderThickness="0" Cursor="Hand"
-                                        Visibility="Collapsed" />
-                                <Button DockPanel.Dock="Right" Command="{Binding DataContext.NewTabCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                        Content="+" FontSize="14" Padding="10,2" Margin="2,0,2,0"
-                                        ToolTip="New Tab (Ctrl+T)"
-                                        Background="Transparent" BorderThickness="0" Cursor="Hand" />
-                                <ScrollViewer x:Name="TabHeaderScrollViewer"
-                                              HorizontalScrollBarVisibility="Hidden"
-                                              VerticalScrollBarVisibility="Disabled"
-                                              CanContentScroll="False"
-                                              Focusable="False">
-                                    <TabPanel IsItemsHost="True" Background="Transparent" />
-                                </ScrollViewer>
-                            </DockPanel>
-                            <ContentPresenter Grid.Row="1" ContentSource="SelectedContent" />
-                        </Grid>
+                        <DockPanel KeyboardNavigation.TabNavigation="Local">
+                            <Button x:Name="TabOverflowButton"
+                                    DockPanel.Dock="Right"
+                                    Click="TabOverflowButton_Click"
+                                    Content="&gt;&gt;" FontSize="11" FontWeight="SemiBold" Padding="8,2" Margin="0,0,2,0"
+                                    ToolTip="More Tabs"
+                                    Background="Transparent" BorderThickness="0"
+                                    Visibility="Collapsed">
+                                <Button.ContextMenu>
+                                    <ContextMenu x:Name="TabOverflowMenu" />
+                                </Button.ContextMenu>
+                            </Button>
+                            <Button x:Name="TabScrollRightButton"
+                                    DockPanel.Dock="Right"
+                                    Click="TabScrollRightButton_Click"
+                                    Content="&gt;" FontSize="11" FontWeight="SemiBold" Padding="8,2" Margin="0,0,2,0"
+                                    ToolTip="Scroll Tabs Right"
+                                    Background="Transparent" BorderThickness="0"
+                                    Visibility="Collapsed" />
+                            <Button x:Name="TabScrollLeftButton"
+                                    DockPanel.Dock="Right"
+                                    Click="TabScrollLeftButton_Click"
+                                    Content="&lt;" FontSize="11" FontWeight="SemiBold" Padding="8,2" Margin="0,0,2,0"
+                                    ToolTip="Scroll Tabs Left"
+                                    Background="Transparent" BorderThickness="0"
+                                    Visibility="Collapsed" />
+                            <ScrollViewer x:Name="TabHeaderScrollViewer"
+                                          HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Disabled"
+                                          CanContentScroll="False"
+                                          Focusable="False">
+                                <Grid>
+                                    <!-- Line under the strip; the selected tab overlaps it -->
+                                    <Border Height="1" VerticalAlignment="Bottom"
+                                            Background="{StaticResource ClassicChromeBorderBrush}" />
+                                    <StackPanel Orientation="Horizontal" Margin="3,0,0,0">
+                                        <TabPanel IsItemsHost="True" Background="Transparent" />
+                                        <!-- New-tab button follows the last tab, as in the original -->
+                                        <Button Style="{StaticResource ToolbarButtonStyle}"
+                                                Command="{Binding DataContext.NewTabCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                Margin="4,2,0,2" Padding="1"
+                                                ToolTip="Add Tab (Ctrl+T)">
+                                            <Image Source="{StaticResource IconTabAddSmall}" Width="16" Height="16" />
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </ScrollViewer>
+                        </DockPanel>
                     </ControlTemplate>
                 </TabControl.Template>
                 <TabControl.ItemTemplate>
@@ -413,19 +419,7 @@
                         <Border MinWidth="80"
                                 MaxWidth="200"
                                 Background="{Binding TabHeaderBackground}"
-                                BorderBrush="#8EA0B7"
-                                BorderThickness="1"
-                                CornerRadius="3"
-                                Margin="0,1,2,1">
-                            <Border.Style>
-                                <Style TargetType="Border">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=TabItem}}" Value="True">
-                                            <Setter Property="BorderBrush" Value="#5F83AA" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Border.Style>
+                                ToolTip="{Binding CurrentPath}">
                             <Grid>
                                 <Border Height="3"
                                         Background="{Binding TabAccentBrush}"
@@ -465,12 +459,13 @@
                                               Tag="{Binding}" />
                                 </ContextMenu>
                                     </DockPanel.ContextMenu>
-                                    <Button DockPanel.Dock="Right" Content="x" FontSize="10"
-                                            Padding="4,0" Margin="4,0,4,0" BorderThickness="0"
-                                            Background="Transparent"
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource PanelCaptionButtonStyle}"
+                                            Margin="6,0,4,0"
                                             Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                             CommandParameter="{Binding}" ToolTip="Close Tab" />
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Image Source="{Binding CurrentPath, Converter={StaticResource ShellIconConverter}}"
+                                               Width="16" Height="16" Margin="5,0,0,0" VerticalAlignment="Center" />
                                         <TextBlock Text="🔒"
                                                    Margin="4,0,0,0"
                                                    VerticalAlignment="Center">
