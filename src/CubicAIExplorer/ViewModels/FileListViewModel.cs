@@ -435,6 +435,10 @@ public partial class FileListViewModel : ObservableObject, IDisposable
         if (pathChanged && ClearFilterOnFolderChange && !string.IsNullOrWhiteSpace(FilterText))
             FilterText = string.Empty;
 
+        // Extension checks only make sense for the folder they were made in.
+        if (pathChanged)
+            ResetPanelFilters();
+
         loadVersion = Interlocked.Increment(ref _loadDirectoryVersion);
         var oldCts = _loadDirectoryCts;
         oldCts?.Cancel();
@@ -1159,12 +1163,144 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
     private List<FileSystemItem> _allItems = [];
 
+    // --- Filters panel (extension list), modelled on the original Filters panel ---
+
+    /// <summary>Extensions present in the current folder, with counts and check state.</summary>
+    public ObservableCollection<ExtensionFilterItem> ExtensionFilters { get; } = [];
+
+    /// <summary>"Show Folders": when off, folders are hidden from the list.</summary>
+    [ObservableProperty]
+    private bool _showFoldersFilter = true;
+
+    partial void OnShowFoldersFilterChanged(bool value) => ApplyFilter();
+
+    /// <summary>
+    /// "Show All Files": on while no extension is checked. Turning it on clears the
+    /// checked extensions; it cannot be turned off directly.
+    /// </summary>
+    public bool ShowAllFilesFilter
+    {
+        get => !ExtensionFilters.Any(static f => f.IsChecked);
+        set
+        {
+            if (value)
+                ClearExtensionFilters();
+            else
+                OnPropertyChanged();
+        }
+    }
+
+    public string ShowFoldersFilterText => $"Show Folders ({_allItems.Count(static i => i.ItemType != FileSystemItemType.File)})";
+
+    public string ShowAllFilesFilterText => $"Show All Files ({_allItems.Count(static i => i.ItemType == FileSystemItemType.File)})";
+
+    /// <summary>True when the Filters panel (text or extensions) is narrowing the list.</summary>
+    public bool HasActiveFilter
+        => !string.IsNullOrWhiteSpace(FilterText) || !ShowFoldersFilter || !ShowAllFilesFilter;
+
+    [RelayCommand]
+    private void ClearAllFilters()
+    {
+        FilterText = string.Empty;
+        ResetPanelFilters();
+    }
+
+    private void ClearExtensionFilters()
+    {
+        if (ShowAllFilesFilter)
+            return;
+
+        _suppressExtensionFilterChange = true;
+        try
+        {
+            foreach (var filter in ExtensionFilters)
+                filter.IsChecked = false;
+        }
+        finally
+        {
+            _suppressExtensionFilterChange = false;
+        }
+
+        ApplyFilter();
+    }
+
+    private void ResetPanelFilters()
+    {
+        ClearExtensionFilters();
+        ShowFoldersFilter = true;
+    }
+
+    private bool _suppressExtensionFilterChange;
+
+    private void OnExtensionFilterPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ExtensionFilterItem.IsChecked) && !_suppressExtensionFilterChange)
+            ApplyFilter();
+    }
+
+    // Rebuilds the extension rows when the folder contents changed, keeping the
+    // check state of extensions that are still present. Left alone when nothing
+    // changed so ticking a box does not recreate the row under the pointer.
+    private void RefreshExtensionFilters()
+    {
+        var counts = _allItems
+            .Where(static i => i.ItemType == FileSystemItemType.File)
+            .GroupBy(static i => (i.Extension ?? string.Empty).ToLowerInvariant())
+            .OrderBy(static g => g.Key, StringComparer.Ordinal)
+            .Select(static g => (Extension: g.Key, Count: g.Count()))
+            .ToList();
+
+        var unchanged = counts.Count == ExtensionFilters.Count
+            && counts.Zip(ExtensionFilters, static (c, f) => c.Extension == f.Extension && c.Count == f.Count).All(static same => same);
+        if (unchanged)
+            return;
+
+        var checkedExtensions = ExtensionFilters
+            .Where(static f => f.IsChecked)
+            .Select(static f => f.Extension)
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var old in ExtensionFilters)
+            old.PropertyChanged -= OnExtensionFilterPropertyChanged;
+        ExtensionFilters.Clear();
+
+        foreach (var (extension, count) in counts)
+        {
+            var item = new ExtensionFilterItem(extension, count) { IsChecked = checkedExtensions.Contains(extension) };
+            item.PropertyChanged += OnExtensionFilterPropertyChanged;
+            ExtensionFilters.Add(item);
+        }
+    }
+
+    private bool PassesPanelFilter(FileSystemItem item, HashSet<string> checkedExtensions)
+    {
+        if (item.ItemType != FileSystemItemType.File)
+            return ShowFoldersFilter;
+
+        return checkedExtensions.Count == 0
+            || checkedExtensions.Contains((item.Extension ?? string.Empty).ToLowerInvariant());
+    }
+
     private void ApplyFilter()
     {
+        RefreshExtensionFilters();
+
         Items.Clear();
         var filtered = string.IsNullOrWhiteSpace(FilterText)
             ? _allItems
             : _allItems.Where(i => IsNameMatch(i.Name, FilterText, FilterMatchMode)).ToList();
+
+        var checkedExtensions = ExtensionFilters
+            .Where(static f => f.IsChecked)
+            .Select(static f => f.Extension)
+            .ToHashSet(StringComparer.Ordinal);
+        if (checkedExtensions.Count > 0 || !ShowFoldersFilter)
+            filtered = filtered.Where(i => PassesPanelFilter(i, checkedExtensions)).ToList();
+
+        OnPropertyChanged(nameof(ShowAllFilesFilter));
+        OnPropertyChanged(nameof(ShowFoldersFilterText));
+        OnPropertyChanged(nameof(ShowAllFilesFilterText));
+        OnPropertyChanged(nameof(HasActiveFilter));
 
         filtered = GetPresentedItems(filtered);
 

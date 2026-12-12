@@ -124,8 +124,16 @@ public partial class MainWindow : Window
                     e.Handled = true;
                     return;
                 case Key.D4:
-                    FilterTextBox.Focus();
-                    FilterTextBox.SelectAll();
+                    ViewModel.IsFiltersVisible = !ViewModel.IsFiltersVisible;
+                    if (ViewModel.IsFiltersVisible)
+                    {
+                        // The text box only exists once its tab has been laid out.
+                        Dispatcher.BeginInvoke(() =>
+                        {
+                            FilterTextBox.Focus();
+                            FilterTextBox.SelectAll();
+                        }, System.Windows.Threading.DispatcherPriority.Input);
+                    }
                     e.Handled = true;
                     return;
                 case Key.D5:
@@ -1495,12 +1503,6 @@ public partial class MainWindow : Window
             };
             menuItem.Items.Add(toolItem);
         }
-    }
-
-    private void ClearFilter_Click(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel.CurrentPaneFileList != null)
-            ViewModel.CurrentPaneFileList.FilterText = string.Empty;
     }
 
     private void SetViewMode(string mode)
@@ -3784,6 +3786,7 @@ public partial class MainWindow : Window
     private SidePanel[] SidePanels => _sidePanels ??=
     [
         new SidePanel(BookmarksPanelTab, nameof(MainViewModel.IsBookmarksVisible), vm => vm.IsBookmarksVisible, (vm, v) => vm.IsBookmarksVisible = v),
+        new SidePanel(FiltersPanelTab, nameof(MainViewModel.IsFiltersVisible), vm => vm.IsFiltersVisible, (vm, v) => vm.IsFiltersVisible = v),
         new SidePanel(StackPanelTab, nameof(MainViewModel.IsDropStackVisible), vm => vm.IsDropStackVisible, (vm, v) => vm.IsDropStackVisible = v),
         new SidePanel(RecentPanelTab, nameof(MainViewModel.IsRecentFoldersVisible), vm => vm.IsRecentFoldersVisible, (vm, v) => vm.IsRecentFoldersVisible = v),
         new SidePanel(SearchesPanelTab, nameof(MainViewModel.IsSavedSearchesVisible), vm => vm.IsSavedSearchesVisible, (vm, v) => vm.IsSavedSearchesVisible = v),

@@ -297,6 +297,7 @@
                     <MenuItem Header="_Folders" InputGestureText="Ctrl+1" IsCheckable="True" IsChecked="{Binding IsFoldersVisible}" />
                     <MenuItem Header="_Bookmarks" InputGestureText="Ctrl+2" IsCheckable="True" IsChecked="{Binding IsBookmarksVisible}" />
                     <MenuItem Header="_Quickview" InputGestureText="Ctrl+3" IsChecked="{Binding IsPreviewVisible, Mode=OneWay}" Command="{Binding TogglePreviewCommand}" />
+                    <MenuItem Header="F_ilters" InputGestureText="Ctrl+4" IsCheckable="True" IsChecked="{Binding IsFiltersVisible}" />
                     <MenuItem Header="_Stack" InputGestureText="Ctrl+5" IsCheckable="True" IsChecked="{Binding IsDropStackVisible}" />
                     <Separator />
                     <MenuItem Header="_Recent Folders" IsCheckable="True" IsChecked="{Binding IsRecentFoldersVisible}" />
@@ -590,6 +591,14 @@
                 <TextBlock Text="{Binding CurrentPaneFileList.SelectionSizeText, Mode=OneWay, FallbackValue='0/0 KB'}" />
             </StatusBarItem>
             <Separator />
+            <!-- Cue that the list is narrowed (the original paints a funnel watermark behind the files) -->
+            <StatusBarItem Padding="4,2" ToolTip="A filter is active (Filters panel, Ctrl+4)"
+                           Visibility="{Binding CurrentPaneFileList.HasActiveFilter, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                <StackPanel Orientation="Horizontal">
+                    <Image Source="Resources/Toolbar/16/filter.png" Width="16" Height="16" />
+                    <TextBlock Text="Filtered" Margin="3,0,0,0" VerticalAlignment="Center" />
+                </StackPanel>
+            </StatusBarItem>
             <StatusBarItem Padding="6,2">
                 <TextBlock Text="{Binding StatusMessage, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
             </StatusBarItem>
@@ -974,6 +983,72 @@
                                 </TextBlock.Style>
                             </TextBlock>
                             </Grid>
+                        </TabItem>
+                        <TabItem x:Name="FiltersPanelTab" Header="Filters"
+                                 Visibility="{Binding IsFiltersVisible, Converter={StaticResource BoolToVisibility}}">
+                            <DockPanel>
+                                <!-- Text filter row -->
+                                <DockPanel DockPanel.Dock="Top" Background="{StaticResource ClassicChromeBrush}">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}"
+                                            ToolTip="Clear Filters"
+                                            Command="{Binding CurrentPaneFileList.ClearAllFiltersCommand}">
+                                        <Image Source="Resources/Toolbar/16/edit-clear.png" Width="16" Height="16" />
+                                    </Button>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}"
+                                            ToolTip="Save filter to history"
+                                            Command="{Binding CurrentPaneFileList.AddCurrentFilterToHistoryCommand}">
+                                        <Image Source="Resources/Toolbar/16/save.png" Width="16" Height="16" />
+                                    </Button>
+                                    <TextBox x:Name="FilterTextBox"
+                                             Text="{Binding CurrentPaneFileList.FilterText, UpdateSourceTrigger=PropertyChanged}"
+                                             VerticalContentAlignment="Center" Padding="2,1" Margin="2"
+                                             ToolTip="Text Filter"
+                                             TabIndex="50" />
+                                </DockPanel>
+                                <!-- Match mode and history -->
+                                <DockPanel DockPanel.Dock="Top" Background="{StaticResource ClassicChromeBrush}">
+                                    <ComboBox DockPanel.Dock="Right" Width="84" Margin="0,0,2,2"
+                                              ToolTip="How the text filter matches names"
+                                              ItemsSource="{Binding CurrentPaneFileList.AvailableMatchModes}"
+                                              SelectedItem="{Binding CurrentPaneFileList.FilterMatchMode}" />
+                                    <ComboBox Margin="2,0,2,2"
+                                              ItemsSource="{Binding CurrentPaneFileList.FilterHistory}"
+                                              SelectedItem="{Binding CurrentPaneFileList.FilterText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              ToolTip="Recent filters" />
+                                </DockPanel>
+                                <CheckBox DockPanel.Dock="Bottom" Content="Clear text filter on folder change"
+                                          Margin="4,2,4,3"
+                                          IsChecked="{Binding CurrentPaneFileList.ClearFilterOnFolderChange}" />
+                                <!-- Extension list: Show Folders, Show All Files, then one row per extension -->
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel Margin="4,3,4,3">
+                                        <CheckBox Margin="0,1"
+                                                  Content="{Binding CurrentPaneFileList.ShowFoldersFilterText, FallbackValue='Show Folders'}"
+                                                  IsChecked="{Binding CurrentPaneFileList.ShowFoldersFilter}" />
+                                        <CheckBox Margin="0,1"
+                                                  Content="{Binding CurrentPaneFileList.ShowAllFilesFilterText, FallbackValue='Show All Files'}"
+                                                  IsChecked="{Binding CurrentPaneFileList.ShowAllFilesFilter}" />
+                                        <ItemsControl ItemsSource="{Binding CurrentPaneFileList.ExtensionFilters}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type models:ExtensionFilterItem}">
+                                                    <CheckBox Margin="0,1" Content="{Binding DisplayText}"
+                                                              IsChecked="{Binding IsChecked}">
+                                                        <CheckBox.Style>
+                                                            <Style TargetType="CheckBox">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsChecked}" Value="True">
+                                                                        <Setter Property="FontWeight" Value="Bold" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </CheckBox.Style>
+                                                    </CheckBox>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </DockPanel>
                         </TabItem>
                         <TabItem x:Name="StackPanelTab" Header="Stack"
                                  Visibility="{Binding IsDropStackVisible, Converter={StaticResource BoolToVisibility}}">
@@ -1399,32 +1474,6 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-
-                <!-- Filter Bar -->
-                <DockPanel Grid.Row="0" Margin="2,2,2,0">
-                    <TextBlock DockPanel.Dock="Left" Text="Filter:" VerticalAlignment="Center"
-                               Margin="4,0,4,0" />
-                    <Button DockPanel.Dock="Right" Content="&#x2715;" FontSize="10"
-                            Padding="4,1" Margin="2,0,0,0" ToolTip="Clear filter"
-                            Click="ClearFilter_Click" />
-                    <Button DockPanel.Dock="Right" Content="Save" Padding="6,1"
-                            Margin="2,0,0,0" ToolTip="Save filter to history"
-                            Command="{Binding CurrentPaneFileList.AddCurrentFilterToHistoryCommand}" />
-                    <CheckBox DockPanel.Dock="Right" Content="Clear on Nav"
-                              Margin="8,0,4,0" VerticalAlignment="Center"
-                              IsChecked="{Binding CurrentPaneFileList.ClearFilterOnFolderChange}" />
-                    <ComboBox DockPanel.Dock="Right" Width="88" Margin="4,0,0,0"
-                              ItemsSource="{Binding CurrentPaneFileList.AvailableMatchModes}"
-                              SelectedItem="{Binding CurrentPaneFileList.FilterMatchMode}" />
-                    <ComboBox DockPanel.Dock="Right" Width="150" Margin="4,0,0,0"
-                              ItemsSource="{Binding CurrentPaneFileList.FilterHistory}"
-                              SelectedItem="{Binding CurrentPaneFileList.FilterText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                              ToolTip="Recent filters" />
-                    <TextBox x:Name="FilterTextBox"
-                             Text="{Binding CurrentPaneFileList.FilterText, UpdateSourceTrigger=PropertyChanged}"
-                             VerticalContentAlignment="Center" Padding="4,2"
-                             TabIndex="50" />
-                </DockPanel>
 
                 <!-- Search Bar (Ctrl+E) -->
                 <Grid x:Name="SearchBar" Grid.Row="1" Margin="2,2,2,0"

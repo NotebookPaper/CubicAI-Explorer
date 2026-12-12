@@ -88,6 +88,7 @@ internal static class Program
             Run("redo move", failures, () => TestRedoMove(tempRoot));
             Run("view mode property", failures, () => TestViewModeProperty(tempRoot));
             Run("selection status text", failures, () => TestSelectionStatus(tempRoot));
+            Run("original-style status fields + extension filters", failures, () => TestStatusFieldsAndExtensionFilters(tempRoot));
             Run("transfer status summary", failures, () => TestTransferStatusSummary(tempRoot));
             Run("filter text", failures, () => TestFilterText(tempRoot));
             Run("filter match modes", failures, () => TestFilterMatchModes(tempRoot));
@@ -1036,6 +1037,54 @@ internal static class Program
         vm.SelectedItems.Clear();
         vm.UpdateSelectionStatus();
         Assert(vm.StatusText == "2 items", "Status should reset when selection cleared.");
+    }
+
+    private static void TestStatusFieldsAndExtensionFilters(string root)
+    {
+        var vm = new FileListViewModel(new FileSystemService(), new FakeClipboardService());
+        var folder = CreateCleanSubdir(root, "status_fields_filters");
+        Directory.CreateDirectory(Path.Combine(folder, "sub"));
+        File.WriteAllText(Path.Combine(folder, "a.txt"), "aaaa");
+        File.WriteAllText(Path.Combine(folder, "b.TXT"), "bb");
+        File.WriteAllText(Path.Combine(folder, "c.jpg"), "c");
+
+        vm.LoadDirectory(folder);
+        Assert(vm.SelectionCountText == "0/4 Selected", "Selection field should read 'selected/total Selected'.");
+        Assert(vm.SelectionSizeText == "0 Bytes / 7 Bytes", "Size field should read 'selected size / folder size'.");
+        Assert(vm.CurrentItemText.Length == 0, "Item field should be empty with nothing selected.");
+
+        vm.SelectedItems.Add(vm.Items.First(i => i.Name == "a.txt"));
+        vm.UpdateSelectionStatus();
+        Assert(vm.SelectionCountText == "1/4 Selected", "Selection field should follow the selection.");
+        Assert(vm.SelectionSizeText.StartsWith("4 Bytes / "), "Size field should sum the selected files.");
+        Assert(vm.CurrentItemText.EndsWith("| 4 Bytes"), "Item field should end with the focused item's size.");
+        vm.SelectedItems.Clear();
+
+        Assert(vm.ExtensionFilters.Select(f => f.DisplayText).SequenceEqual([".jpg (1)", ".txt (2)"]),
+            "Extension rows should list each extension once, case-insensitively, with counts.");
+        Assert(vm.ShowAllFilesFilter && vm.ShowFoldersFilter && !vm.HasActiveFilter, "Filters should start inactive.");
+        Assert(vm.ShowFoldersFilterText == "Show Folders (1)" && vm.ShowAllFilesFilterText == "Show All Files (3)",
+            "Fixed rows should carry folder and file counts.");
+
+        vm.ExtensionFilters.First(f => f.Extension == ".txt").IsChecked = true;
+        Assert(!vm.ShowAllFilesFilter && vm.HasActiveFilter, "Checking an extension should turn Show All Files off.");
+        Assert(vm.Items.Select(i => i.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).SequenceEqual(["a.txt", "b.TXT", "sub"]),
+            "Checked extensions should narrow files but keep folders while Show Folders is on.");
+
+        vm.ShowFoldersFilter = false;
+        Assert(vm.Items.All(i => i.ItemType == FileSystemItemType.File) && vm.Items.Count == 2,
+            "Show Folders off should hide folders.");
+
+        vm.ShowAllFilesFilter = true;
+        Assert(vm.ExtensionFilters.All(f => !f.IsChecked) && vm.Items.Count == 3,
+            "Show All Files should clear the checked extensions.");
+
+        vm.ClearAllFiltersCommand.Execute(null);
+        Assert(vm.Items.Count == 4 && !vm.HasActiveFilter, "Clear Filters should restore the full list.");
+
+        vm.ExtensionFilters.First(f => f.Extension == ".jpg").IsChecked = true;
+        vm.LoadDirectory(Path.Combine(folder, "sub"));
+        Assert(!vm.HasActiveFilter, "Extension filters should reset when the folder changes.");
     }
 
     private static void TestTransferStatusSummary(string root)

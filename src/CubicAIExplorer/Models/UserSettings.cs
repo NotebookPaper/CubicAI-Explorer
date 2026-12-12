@@ -42,6 +42,7 @@ public sealed class UserSettings
     {
         ShowFolders = true;
         ShowBookmarks = true;
+        ShowFilters = true;
         ShowDropStack = true;
         ShowBookmarksBar = false;
         ShowRecentFolders = false;
@@ -61,6 +62,7 @@ public sealed class UserSettings
     public bool ShowSavedSearches { get; set; }
     public bool ShowDropStack { get; set; } = true;
     public bool ShowFolders { get; set; } = true;
+    public bool ShowFilters { get; set; } = true;
     public List<ExternalTool> ExternalTools { get; set; } = [];
     public NameMatchMode FilterMatchMode { get; set; } = NameMatchMode.Contains;
     public NameMatchMode SearchMatchMode { get; set; } = NameMatchMode.Contains;
