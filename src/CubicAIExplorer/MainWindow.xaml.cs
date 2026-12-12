@@ -2467,7 +2467,7 @@ public partial class MainWindow : Window
         scrollViewer.ScrollToVerticalOffset(
             scrollViewer.VerticalOffset + position.Y - (scrollViewer.ViewportHeight - header.ActualHeight) / 2);
 
-        const double expanderWidth = 19;
+        const double expanderWidth = 24;
         if (position.X < expanderWidth || position.X + header.ActualWidth > scrollViewer.ViewportWidth)
             scrollViewer.ScrollToHorizontalOffset(scrollViewer.HorizontalOffset + position.X - expanderWidth);
     }

@@ -921,7 +921,7 @@
                                                 <Border x:Name="RowBorder" Margin="0" Padding="0"
                                                         BorderBrush="Transparent" BorderThickness="0"
                                                         Background="Transparent">
-                                                    <StackPanel Orientation="Horizontal" Margin="1,1,6,1">
+                                                    <StackPanel Orientation="Horizontal" Margin="1,0,6,0">
                                                         <Image Width="16" Height="16" Margin="0,0,6,0"
                                                                Style="{StaticResource GhostableIconImageStyle}">
                                                             <Image.Source>
@@ -1347,7 +1347,7 @@
                             <TreeView.ItemTemplate>
                                 <HierarchicalDataTemplate DataType="{x:Type vm:FolderTreeNodeViewModel}"
                                                           ItemsSource="{Binding Children}">
-                                    <StackPanel Orientation="Horizontal" Margin="2">
+                                    <StackPanel Orientation="Horizontal" Margin="1,0,4,0">
                                         <Image Source="{Binding Converter={StaticResource ShellIconConverter}}"
                                                Width="16"
                                                Height="16"
@@ -1362,7 +1362,7 @@
                                                 </Style>
                                             </Image.Style>
                                         </Image>
-                                        <TextBlock Text="{Binding Name}">
+                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
                                                     <Style.Triggers>
