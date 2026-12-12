@@ -84,6 +84,11 @@ public partial class MainWindow : Window
             Interval = TimeSpan.FromMilliseconds(650)
         };
         _bookmarkHoverExpandTimer.Tick += BookmarkHoverExpandTimer_Tick;
+        _tabDragHoverTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(1000)
+        };
+        _tabDragHoverTimer.Tick += TabDragHoverTimer_Tick;
         DataContextChanged += MainWindow_DataContextChanged;
         PreviewKeyDown += MainWindow_PreviewKeyDown;
         PreviewMouseDown += MainWindow_PreviewMouseDown;
@@ -2708,6 +2713,69 @@ public partial class MainWindow : Window
             if (TabsControl.ItemContainerGenerator.ContainerFromItem(item) is System.Windows.Controls.TabItem container)
                 container.Width = width;
         }
+    }
+
+    // Dragging files over the tab strip, as in the original (SwitchTabOnDragHover and
+    // AllowDropToTab): resting on a tab for a second brings it forward, dropping on a
+    // tab copies or moves into that tab's folder.
+    private readonly System.Windows.Threading.DispatcherTimer _tabDragHoverTimer;
+    private TabViewModel? _tabDragHoverTab;
+
+    private static TabViewModel? GetFileDropTab(DragEventArgs e)
+        => e.Data.GetDataPresent(DataFormats.FileDrop)
+            ? FindVisualParent<System.Windows.Controls.TabItem>(e.OriginalSource as DependencyObject)?.DataContext as TabViewModel
+            : null;
+
+    private void StopTabDragHover()
+    {
+        _tabDragHoverTimer.Stop();
+        _tabDragHoverTab = null;
+    }
+
+    private void TabsControl_DragOver(object sender, DragEventArgs e)
+    {
+        var tab = GetFileDropTab(e);
+        if (tab == null)
+        {
+            StopTabDragHover();
+            e.Effects = DragDropEffects.None;
+        }
+        else
+        {
+            if (!ReferenceEquals(tab, _tabDragHoverTab))
+            {
+                _tabDragHoverTimer.Stop();
+                _tabDragHoverTab = tab;
+                _tabDragHoverTimer.Start();
+            }
+
+            e.Effects = ShouldMove(e) ? DragDropEffects.Move : DragDropEffects.Copy;
+        }
+
+        e.Handled = true;
+    }
+
+    private void TabsControl_DragLeave(object sender, DragEventArgs e) => StopTabDragHover();
+
+    private void TabDragHoverTimer_Tick(object? sender, EventArgs e)
+    {
+        var tab = _tabDragHoverTab;
+        _tabDragHoverTimer.Stop();
+        if (tab != null && ViewModel.Tabs.Contains(tab))
+            ViewModel.ActiveTab = tab;
+    }
+
+    private async void TabsControl_Drop(object sender, DragEventArgs e)
+    {
+        var tab = GetFileDropTab(e);
+        StopTabDragHover();
+        if (tab == null
+            || string.IsNullOrWhiteSpace(tab.CurrentPath)
+            || e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } droppedPaths)
+            return;
+
+        e.Handled = true;
+        await tab.FileList.ImportDroppedFilesAsync(droppedPaths, tab.CurrentPath, ShouldMove(e));
     }
 
     private void EnsureActiveTabVisible()

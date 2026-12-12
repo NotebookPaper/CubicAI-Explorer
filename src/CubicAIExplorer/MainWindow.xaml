@@ -446,6 +446,10 @@
                    PreviewMouseWheel="TabStrip_PreviewMouseWheel">
             <TabControl x:Name="TabsControl" ItemsSource="{Binding Tabs}" SelectedItem="{Binding ActiveTab}"
                         ItemContainerStyle="{StaticResource MainTabItemStyle}"
+                        AllowDrop="True"
+                        DragOver="TabsControl_DragOver"
+                        DragLeave="TabsControl_DragLeave"
+                        Drop="TabsControl_Drop"
                         Padding="0" Margin="0">
                 <TabControl.Template>
                     <ControlTemplate TargetType="TabControl">
