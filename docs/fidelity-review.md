@@ -31,7 +31,7 @@ Menus, shortcuts and the status bar were also organised differently, so muscle m
 | 2 | Toolbars | Row under the menu: Navigation toolbar with 24px icons (Back, Forward, Folder Up, Refresh, Add Tab, Close Tab, File Search) and View toolbar (view-style buttons). Edit toolbar (Copy, Cut, Paste, Delete, filter, New, New Folder) sits *inside the page*, left of the address bar | One toolbar of 16px hand-drawn vector icons with the address bar squeezed into it | FIXED |
 | 3 | Toolbar icons | The CubicExplorer icon set | Flat hand-drawn vector shapes | FIXED (original PNG icons imported under MPL 1.1, see `Resources/Toolbar/NOTICE.txt`) |
 | 4 | Address bar position | Inside the tab page, above the file list, to the right of the Edit toolbar | In the top toolbar, above the tab bar | FIXED |
-| 5 | Colours and chrome | White panels, light toolbar background, thin neutral splitters, plain panel captions | Blue gradients on everything, blue pane borders, tinted pane backgrounds, 4–6px saturated blue splitters | TODO |
+| 5 | Colours and chrome | White panels, light toolbar background, thin neutral splitters, plain panel captions | Blue gradients on everything, blue pane borders, tinted pane backgrounds, 4–6px saturated blue splitters | FIXED |
 | 6 | Bookmarks panel | Just the tree; everything else is on the context menu | Tree plus a row of "+ Bookmark / + Folder / - Remove" buttons | FIXED |
 | 7 | Status bar | `0/14 Selected` · `0 Bytes / 913 KB` on the left, selected item's type/date/size on the right | `Left pane: <text>` · full path | TODO |
 | 8 | Menu structure | File / Edit / View / Bookmarks / Sessions / Tools / Help with the original item order; Bookmarks menu lists the bookmarks; Sessions is top-level; View has Toolbars and Panels submenus | Sessions nested under File, Bookmarks menu has only Add/Import/Export, View → Toolbars mixes toolbars and panels, different order and captions | TODO |
@@ -40,7 +40,7 @@ Menus, shortcuts and the status bar were also organised differently, so muscle m
 | 11 | File list | Columns `Name`, `Size`, `Item type`, `Date modified`; size right-aligned; double-click empty space goes up a folder; date in the system short format | `Name`, `Size`, `Type`, `Date Modified`; size left-aligned; ISO date; 2px blue "active pane" border even in single-pane mode | TODO |
 | 12 | Filters panel | Panel listing the extensions in the current folder with counts and checkboxes, plus `Show Folders` / `Show All Files`, a text filter box, strict/exclude toggles, clear | A permanent "Filter:" strip above the file list with match-mode combo, history combo, "Clear on Nav" checkbox, Save button | TODO |
 | 13 | Startup defaults | Bookmarks bar hidden; Recent and Saved Searches do not exist; address bar in text mode; sidebar about 215–240px | Bookmarks bar, Recent and Saved Searches all shown by default; 250px sidebar | TODO |
-| 14 | Fonts and spacing | System UI font (Segoe UI 9pt on Vista+), 17–18px rows | Tahoma 12 everywhere, bold gradient headers | TODO |
+| 14 | Fonts and spacing | System UI font (Segoe UI 9pt on Vista+), 17–18px rows | Tahoma 12 everywhere, bold gradient headers | FIXED by #5 (the old Tahoma window style never applied to the derived window class, so the system UI font was already in use; bold gradient headers are gone) |
 | 15 | Window title | `<folder> - CubicExplorer` (PathInTitle) | Fixed `CubicAI Explorer` | TODO |
 | 16 | Quickview panel | Docked panel in the left tab group (also a Quickview tab type) | Preview column on the far right of the file area | TODO |
 | 17 | Folder tree behaviour | Auto-expand on browse, auto-collapse other branches, centre on browse | Expands and scrolls to the current folder; no auto-collapse | TODO |
@@ -53,6 +53,7 @@ Everything marked FIXED compiles with 0 warnings / 0 errors, but please eyeball 
 
 - **Left column (#1, #6)**: panel tabs along the bottom switch panels; the caption shows the active panel name; the caption X hides the panel (re-show from View); closing every panel collapses the column; dragging the splitter between the group and Folders resizes both; right-click empty space in Bookmarks shows Add Category / Add Bookmark / Refresh; right-click a bookmark shows the bookmark menu (not the shell menu).
 - **Toolbars (#2–#4)**: top row shows Back / Forward / Folder Up / Refresh · Add Tab / Close Tab · Quickview / File Search, then List / Details / Tiles with the current view highlighted; all icons render (they are PNG resources loaded by pack URI — a blank button means a bad URI); disabled buttons look dimmed; Copy/Cut/Paste/Delete/Undo/Redo/New Folder sit left of the address bar above the file list; address bar breadcrumb/edit switching and autocomplete still work in the new position.
+- **Colours (#5)**: chrome is flat pale blue (#DFEAF8), panels are white with no borders, splitters are 5px and the same colour as the chrome; the file list has no frame in single-pane mode and gets the blue active-pane frame only in dual-pane mode.
 _(filled in as items are fixed)_
 
 ## Notes for whoever resumes this

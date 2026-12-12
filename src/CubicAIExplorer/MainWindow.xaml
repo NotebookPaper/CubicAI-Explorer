@@ -13,17 +13,17 @@
 
     <Window.Resources>
         <Style x:Key="ClassicSplitterThumbStyle" TargetType="Thumb">
-            <Setter Property="Background" Value="#96B3D8" />
+            <Setter Property="Background" Value="{StaticResource ClassicChromeBrush}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Thumb">
                         <Border x:Name="SplitterBorder" Background="{TemplateBinding Background}" />
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="SplitterBorder" Property="Background" Value="#7FA6D2" />
+                                <Setter TargetName="SplitterBorder" Property="Background" Value="#CCDCF2" />
                             </Trigger>
                             <Trigger Property="IsDragging" Value="True">
-                                <Setter TargetName="SplitterBorder" Property="Background" Value="#5E8FC7" />
+                                <Setter TargetName="SplitterBorder" Property="Background" Value="#B4CAE8" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -356,7 +356,7 @@
         </Border>
 
         <!-- Tab Bar -->
-        <DockPanel DockPanel.Dock="Top" Background="{StaticResource ClassicChromeBrush}" Visibility="{Binding IsTabsVisible, Converter={StaticResource BoolToVisibility}}">
+        <DockPanel DockPanel.Dock="Top" Background="#91B3DD" Visibility="{Binding IsTabsVisible, Converter={StaticResource BoolToVisibility}}">
             <TabControl x:Name="TabsControl" ItemsSource="{Binding Tabs}" SelectedItem="{Binding ActiveTab}"
                         Padding="0" Margin="0">
                 <TabControl.Template>
@@ -746,6 +746,7 @@
                                     </Style>
                                 </Border.Style>
                                 <TreeView x:Name="BookmarkTree"
+                                        BorderThickness="0"
                                           ItemsSource="{Binding Bookmarks}"
                                           AllowDrop="True"
                                           PreviewMouseLeftButtonDown="BookmarkTree_PreviewMouseLeftButtonDown"
@@ -955,6 +956,7 @@
                                             </TextBlock.Style>
                                         </TextBlock>
                                         <ListBox x:Name="DropStackList"
+                                        BorderThickness="0"
                                                  ItemsSource="{Binding DropStackItems}"
                                                  SelectedItem="{Binding SelectedDropStackItem}"
                                                  KeyDown="DropStackList_KeyDown"
@@ -1024,6 +1026,7 @@
                                 </DockPanel>
                                 <Border Style="{StaticResource ClassicPaneSurfaceStyle}">
                                     <ListBox x:Name="SavedSearchList"
+                                        BorderThickness="0"
                                              ItemsSource="{Binding SavedSearches}"
                                              SelectedItem="{Binding SelectedSavedSearch}"
                                              SelectionChanged="SavedSearchList_SelectionChanged"
@@ -1068,7 +1071,7 @@
                             <TextBlock Text="Folders" VerticalAlignment="Center" />
                         </DockPanel>
                     </Border>
-                    <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1" BorderBrush="{StaticResource ClassicPaneBorderBrush}" Background="{StaticResource ClassicHeaderBrush}" Visibility="{Binding IsDrivesVisible, Converter={StaticResource BoolToVisibility}}">
+                    <Border DockPanel.Dock="Top" Background="{StaticResource ClassicChromeBrush}" Visibility="{Binding IsDrivesVisible, Converter={StaticResource BoolToVisibility}}">
                         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                             <ItemsControl ItemsSource="{Binding Drives}" Margin="4,2">
                                 <ItemsControl.ItemsPanel>
@@ -1096,6 +1099,7 @@
                     </Border>
                     <Border Style="{StaticResource ClassicPaneSurfaceStyle}">
                         <TreeView x:Name="FolderTree" ItemsSource="{Binding FolderTreeRoots}"
+                                        BorderThickness="0"
                                   AllowDrop="True"
                                   PreviewMouseLeftButtonDown="FolderTree_PreviewMouseLeftButtonDown"
                                   PreviewMouseRightButtonDown="FolderTree_PreviewMouseRightButtonDown"
@@ -1549,7 +1553,7 @@
 
                     <!-- Dual Pane Splitter -->
                     <Thumb Grid.Column="1"
-                           Width="4"
+                           Width="5"
                            Cursor="SizeWE"
                            Style="{StaticResource ClassicSplitterThumbStyle}"
                            DragDelta="DualPaneSplitter_DragDelta" />
@@ -1703,7 +1707,7 @@
 
                     <!-- Preview Splitter -->
                     <Thumb x:Name="PreviewSplitterThumb"
-                           Grid.Column="3" Width="4" Cursor="SizeWE"
+                           Grid.Column="3" Width="5" Cursor="SizeWE"
                            Style="{StaticResource ClassicSplitterThumbStyle}"
                            DragDelta="PreviewSplitter_DragDelta"
                            DragCompleted="PreviewGridSplitter_DragCompleted" />

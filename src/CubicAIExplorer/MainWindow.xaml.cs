@@ -3561,8 +3561,12 @@ public partial class MainWindow : Window
         var rightPaneVisible = _boundViewModel?.IsDualPaneMode == true;
         var rightActive = _boundViewModel?.IsRightPaneActive == true && rightPaneVisible;
 
+        // The active-pane frame only means something with two panes; a single
+        // pane sits borderless on the page like the original file view.
         FileListView.BorderBrush = rightActive ? InactivePaneBrush : ActivePaneBrush;
-        FileListView.BorderThickness = rightActive ? new Thickness(1) : new Thickness(2);
+        FileListView.BorderThickness = !rightPaneVisible
+            ? new Thickness(0)
+            : (rightActive ? new Thickness(1) : new Thickness(2));
 
         RightPaneListView.BorderBrush = rightActive ? ActivePaneBrush : InactivePaneBrush;
         RightPaneListView.BorderThickness = rightPaneVisible
