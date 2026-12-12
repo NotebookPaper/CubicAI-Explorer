@@ -61,8 +61,8 @@ Menus, shortcuts and the status bar were also organised differently, so muscle m
 | 30 | Menu and popup colours | Chrome skin: popup body `#F2F7FD` with a `#B2B2B2` border, hot item `#A9C9F9`, menu-bar hot item `#F2F6FB` / `#CFD6DE` | Stock WPF menu look | TODO — needs full `MenuItem` templates (four roles); not something to write blind |
 | 31 | Tiles icon size | 48px shell icons | The shell's 32px icon centred in a 48px box | TODO (needs `SHGetImageList` / `SHIL_EXTRALARGE` in `ShellIconService`) |
 | 32 | Tree selection extent | Only the label is highlighted, the icon stays plain | Icon + label highlighted | TODO (goes with #27) |
-| 33 | Header alignment | The Size caption is right-aligned like its cells | All captions left-aligned | TODO (per-column `HeaderContainerStyle`; trivial once it can be looked at) |
-| 34 | Back / Forward history drop-downs, drive bar grip | Small arrow beside Back and Forward opens the history list; the drive bar has a grip | Absent | TODO |
+| 33 | Header alignment | The Size caption is right-aligned like its cells | All captions left-aligned | FIXED (pass 5) |
+| 34 | Back / Forward history drop-downs, drive bar grip | Small arrow beside Back and Forward opens the history list; the drive bar has a grip | Absent | FIXED (pass 5; the arrows are always enabled and do nothing when there is no history) |
 | 18 | Dockable/floating panels, toolbar customizer, skins, languages, text editor tab, plugins | Present | Absent | WONTFIX (out of scope for a look-and-feel pass) |
 
 ## Needs a Windows test
@@ -201,6 +201,58 @@ Needs a Windows test (pass 4) — all of it is XAML that only the build has seen
 - **Status bar**: 25px, grey dividers visible, resize grip in the corner and nothing drawn underneath it; the
   grip disappears when maximized / fullscreen.
 - **First run**: with no `settings.json` the window opens at 916x669 with a 241px left column.
+
+## Pass 5 — second code review
+
+`master..fable-fidelity` was read again from scratch (view models, services, code-behind, both XAML files in
+full), without relying on the pass 2 notes. Fixed:
+
+| Finding | Fix |
+|---------|-----|
+| `6a3a7fb` rewrote `FileListViewModel.cs` with LF line endings (it is the one CRLF file in the repo), so the branch showed 4293 changed lines there for a 211-line change — unreviewable and a guaranteed merge conflict. | CRLF restored; the diff against `master` is 211 added lines again. |
+| A bookmark click was acted on twice: the tree's `Selected` handler (from `master`) navigates on mouse-down and the pass 3 single-click handler navigates on mouse-up. Harmless for a plain click, but Alt+click browsed the current tab *and* opened a new one, and pressing the mouse to drag-reorder a bookmark navigated to it. | `BookmarkItem_Selected` no longer navigates while the left button is down; the mouse-up handler is the only path for clicks. Keyboard selection still navigates. Ctrl/Shift+click now only select. |
+| Dropping files on the tab of the folder they are already in made `name (2)` copies (or a no-op move), and the tab offered itself as a target. | Such a tab is not a drop target (`GetFileDropTab`). |
+| The first draft of the history arrow style put a `Path` element in a style setter; two buttons sharing one element throws at load. | Caught on re-read before commit; the arrow is a `ContentTemplate`. |
+
+Then the open rows that could be done without seeing the screen: #33 (Size caption right-aligned) and #34
+(Back / Forward history drop-downs, drive bar grip). `NavigationService.GoBack` / `GoForward` take a step count
+and raise `Navigated` once, so a jump of five entries loads one folder, not five. A locked tab opens the picked
+folder in a new tab, as plain Back does.
+
+Checked and left alone:
+
+- Every `Resources/Toolbar/...png` named in XAML exists (a missing one would throw when the window loads).
+- Status sizes switch to KB above 1024 bytes, not at 1024 — that is `CE_StatusBar.pas` (`i > 1024`).
+- Navigating to the folder already shown is a no-op in `NavigationService`, so the remaining double triggers
+  (a double-click on a bookmark) do not add history entries.
+- `CollapseOutsidePath` meets the tree's "Loading..." placeholder nodes; they have no children and are never
+  expanded, so nothing happens to them.
+- The wheel / double-click / drop handlers on the tab strip sit on the strip only; the `TabControl`'s content is
+  empty, so they cannot fire over the file list.
+- Backspace / Delete / Ctrl+C window key bindings do not fire while typing: `TextBox` handles those keys first.
+
+Still open after this pass: #26 (Show Extensions — needs David's decision on the default), #27 / #32 (label-only
+selection), #28 (items in the native shell background menu), #30 (menu skin), #31 (48px Tiles icons via
+`SHGetImageList`; a wrong COM declaration there crashes the process rather than throwing, so not blind).
+Cosmetic leftover: View → Columns and Group By still say `Type` / `Date Modified` where the headers say
+`Item type` / `Date modified`.
+
+Needs a Windows test (pass 5):
+
+- **Bookmarks click**: click an unselected folder bookmark — it browses once, on release. Alt+click an
+  *unselected* bookmark — a new tab opens and the current tab stays where it was. Press on a bookmark and drag
+  it to reorder — no navigation. Up/Down in the tree still browse. Ctrl+B / the smoke tests' programmatic
+  selection still navigate. This is the change most worth checking: if a click on a bookmark now does nothing,
+  the mouse-up handler is not seeing the item and the `Mouse.LeftButton` test in `BookmarkItem_Selected` is why.
+- **Drop on tab**: drag a file over its own tab — "no drop" cursor, the tab does not come forward, dropping does
+  nothing; other tabs still accept it.
+- **History drop-downs**: browse four or five folders; the small arrow right of Back lists them nearest first
+  with folder icons, a drive root shows as `C:\`; picking the third entry goes there in one step and Forward
+  then holds three entries; the Forward arrow mirrors it; with no history the arrow does nothing. The arrow
+  buttons are as tall as Back / Forward and share their hover look; the toolbar is about 20px wider than before.
+- **Size header**: the `Size` caption sits at the right edge of its column, sort arrow included; the other
+  captions stay left; resizing and reordering the Size column still work.
+- **Drive bar**: a dotted grip at the left end, drive buttons scroll beside it when the panel is narrow.
 
 ## Notes for whoever resumes this
 
