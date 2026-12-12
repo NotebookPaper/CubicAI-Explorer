@@ -2439,6 +2439,29 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ExecuteCommand(tab.GoForwardCommand);
     }
 
+    /// <summary>History of the current pane for the Back / Forward drop-downs, nearest first.</summary>
+    public IReadOnlyList<string> GetCurrentPaneHistory(bool forward)
+        => CurrentPaneTab is { } tab ? (forward ? tab.ForwardHistory : tab.BackHistory) : [];
+
+    /// <summary>Jumps <paramref name="steps"/> history entries in the current pane.</summary>
+    public void GoHistoryOnCurrentPane(bool forward, int steps)
+    {
+        if (CurrentPaneTab is not { } tab)
+            return;
+
+        var history = forward ? tab.ForwardHistory : tab.BackHistory;
+        if (steps < 1 || steps > history.Count)
+            return;
+
+        if (TryOpenLockedNavigationInNewTab(tab, history[steps - 1]))
+            return;
+
+        if (forward)
+            tab.GoForwardBy(steps);
+        else
+            tab.GoBackBy(steps);
+    }
+
     private void NavigateTabToPath(TabViewModel tab, string path)
     {
         var resolvedPath = _fileSystemService.ResolveDirectoryPath(path);

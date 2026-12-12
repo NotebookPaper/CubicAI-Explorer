@@ -1667,6 +1667,43 @@ public partial class MainWindow : Window
         ViewModel.ReloadDrives();
     }
 
+    // The arrow beside Back / Forward lists that direction's history, nearest folder first,
+    // and jumps straight to the entry picked (as the original's split buttons do).
+    private void HistoryDropDown_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string direction } button)
+            return;
+
+        var forward = direction == "Forward";
+        var history = ViewModel.GetCurrentPaneHistory(forward);
+        if (history.Count == 0)
+            return;
+
+        var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
+        for (var i = 0; i < history.Count; i++)
+        {
+            var path = history[i];
+            var steps = i + 1;
+            var name = Path.GetFileName(path.TrimEnd('\\'));
+            var item = new MenuItem
+            {
+                // Folder names are literal text, not access-key markup.
+                Header = new TextBlock { Text = string.IsNullOrEmpty(name) ? path : name },
+                ToolTip = path,
+                Icon = new Image
+                {
+                    Width = 16,
+                    Height = 16,
+                    Source = BookmarkIconConverter.Convert(path, typeof(ImageSource), null!, System.Globalization.CultureInfo.CurrentCulture) as ImageSource
+                }
+            };
+            item.Click += (_, _) => ViewModel.GoHistoryOnCurrentPane(forward, steps);
+            menu.Items.Add(item);
+        }
+
+        menu.IsOpen = true;
+    }
+
     private void DuplicateActiveTab_Click(object sender, RoutedEventArgs e)
     {
         if (ViewModel.ActiveTab != null)
@@ -3219,6 +3256,7 @@ public partial class MainWindow : Window
             {
                 Header = "Size",
                 Width = setting.Width,
+                HeaderContainerStyle = TryFindResource("RightAlignedColumnHeaderStyle") as Style,
                 CellTemplate = FindApplicationResource<DataTemplate>("DetailsSizeCellTemplate")
             },
             DetailsColumnId.Type => new GridViewColumn

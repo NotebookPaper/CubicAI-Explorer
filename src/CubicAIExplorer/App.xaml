@@ -403,6 +403,21 @@
             </Setter>
         </Style>
 
+        <!-- Narrow arrow button after Back / Forward that opens the history list -->
+        <Style x:Key="ToolbarDropDownButtonStyle" TargetType="Button" BasedOn="{StaticResource ToolbarButtonStyle}">
+            <Setter Property="Padding" Value="2,0" />
+            <Setter Property="Margin" Value="-1,0,1,0" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <!-- A template, not Content: an element in a style setter would be shared by both buttons -->
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <Path Data="M0,0 L5,0 L2.5,3 Z" Fill="#404040" Width="5" Height="3" SnapsToDevicePixels="True" />
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="ToolbarSeparatorStyle" TargetType="Border">
             <Setter Property="Width" Value="1" />
             <Setter Property="Margin" Value="3,5,3,5" />

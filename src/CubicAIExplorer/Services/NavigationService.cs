@@ -26,27 +26,40 @@ public sealed class NavigationService
         Navigated?.Invoke(this, path);
     }
 
-    public string? GoBack()
+    /// <summary>Folders Back would visit, nearest first (the Back button's drop-down list).</summary>
+    public IReadOnlyList<string> BackHistory => _backStack.ToArray();
+
+    /// <summary>Folders Forward would visit, nearest first.</summary>
+    public IReadOnlyList<string> ForwardHistory => _forwardStack.ToArray();
+
+    /// <summary>Goes back <paramref name="steps"/> entries, raising <see cref="Navigated"/> once.</summary>
+    public string? GoBack(int steps = 1)
     {
-        if (!CanGoBack) return null;
+        if (!CanGoBack || steps < 1) return null;
 
-        if (_currentPath != null)
-            _forwardStack.Push(_currentPath);
-
-        _currentPath = _backStack.Pop();
-        Navigated?.Invoke(this, _currentPath);
+        Shift(_backStack, _forwardStack, steps);
+        Navigated?.Invoke(this, _currentPath!);
         return _currentPath;
     }
 
-    public string? GoForward()
+    /// <summary>Goes forward <paramref name="steps"/> entries, raising <see cref="Navigated"/> once.</summary>
+    public string? GoForward(int steps = 1)
     {
-        if (!CanGoForward) return null;
+        if (!CanGoForward || steps < 1) return null;
 
-        if (_currentPath != null)
-            _backStack.Push(_currentPath);
-
-        _currentPath = _forwardStack.Pop();
-        Navigated?.Invoke(this, _currentPath);
+        Shift(_forwardStack, _backStack, steps);
+        Navigated?.Invoke(this, _currentPath!);
         return _currentPath;
+    }
+
+    private void Shift(Stack<string> from, Stack<string> to, int steps)
+    {
+        for (var i = 0; i < steps && from.Count > 0; i++)
+        {
+            if (_currentPath != null)
+                to.Push(_currentPath);
+
+            _currentPath = from.Pop();
+        }
     }
 }

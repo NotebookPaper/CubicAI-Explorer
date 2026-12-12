@@ -86,6 +86,12 @@
             </Setter>
         </Style>
 
+        <!-- The Size caption is right-aligned like its cells -->
+        <Style x:Key="RightAlignedColumnHeaderStyle" TargetType="GridViewColumnHeader"
+               BasedOn="{StaticResource {x:Type GridViewColumnHeader}}">
+            <Setter Property="HorizontalContentAlignment" Value="Right" />
+        </Style>
+
         <ContextMenu x:Key="BookmarkTreeContextMenu">
             <MenuItem Header="Open"
                       FontWeight="Bold"
@@ -434,9 +440,12 @@
                 <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding GoBackCommand}" ToolTip="Back (Alt+Left)">
                     <Image Source="{StaticResource IconBack}" Width="24" Height="24" />
                 </Button>
+                <!-- History drop-down: the arrow half of the original's Back / Forward split buttons -->
+                <Button Style="{StaticResource ToolbarDropDownButtonStyle}" Tag="Back" Click="HistoryDropDown_Click" ToolTip="Back history" />
                 <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding GoForwardCommand}" ToolTip="Forward (Alt+Right)">
                     <Image Source="{StaticResource IconForward}" Width="24" Height="24" />
                 </Button>
+                <Button Style="{StaticResource ToolbarDropDownButtonStyle}" Tag="Forward" Click="HistoryDropDown_Click" ToolTip="Forward history" />
                 <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding NavigateUpCommand}" ToolTip="Folder Up (Backspace)">
                     <Image Source="{StaticResource IconUp}" Width="24" Height="24" />
                 </Button>
@@ -1352,6 +1361,8 @@
                         </DockPanel>
                     </Border>
                     <Border DockPanel.Dock="Top" Background="{StaticResource ClassicToolbarBrush}" Visibility="{Binding IsDrivesVisible, Converter={StaticResource BoolToVisibility}}">
+                        <DockPanel>
+                        <Border DockPanel.Dock="Left" Style="{StaticResource ToolbarGripStyle}" Margin="2,5,0,5" />
                         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                             <ItemsControl ItemsSource="{Binding Drives}" Margin="2,3">
                                 <ItemsControl.ItemsPanel>
@@ -1376,6 +1387,7 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </ScrollViewer>
+                        </DockPanel>
                     </Border>
                     <Border Style="{StaticResource ClassicPaneSurfaceStyle}">
                         <TreeView x:Name="FolderTree" ItemsSource="{Binding FolderTreeRoots}"
@@ -1799,6 +1811,7 @@
                                 <GridViewColumn Header="Name" Width="350"
                                                 CellTemplate="{StaticResource DetailsNameCellTemplate}" />
                                 <GridViewColumn Header="Size" Width="100"
+                                                HeaderContainerStyle="{StaticResource RightAlignedColumnHeaderStyle}"
                                                 CellTemplate="{StaticResource DetailsSizeCellTemplate}" />
                                 <GridViewColumn Header="Item type" Width="120"
                                                 DisplayMemberBinding="{Binding TypeDescription}" />
@@ -1974,6 +1987,7 @@
                                     <GridViewColumn Header="Name" Width="250"
                                                     CellTemplate="{StaticResource DetailsNameCellTemplate}" />
                                     <GridViewColumn Header="Size" Width="80"
+                                                    HeaderContainerStyle="{StaticResource RightAlignedColumnHeaderStyle}"
                                                     CellTemplate="{StaticResource DetailsSizeCellTemplate}" />
                                     <GridViewColumn Header="Item type" Width="100"
                                                     DisplayMemberBinding="{Binding TypeDescription}" />

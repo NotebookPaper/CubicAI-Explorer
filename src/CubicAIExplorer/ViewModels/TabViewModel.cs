@@ -74,6 +74,16 @@ public partial class TabViewModel : ObservableObject, IDisposable
 
     public string? PeekForwardPath() => _navigation.ForwardPath;
 
+    // Back / Forward drop-down lists: the folders in each direction, nearest first,
+    // and a jump of several entries at once.
+    public IReadOnlyList<string> BackHistory => _navigation.BackHistory;
+
+    public IReadOnlyList<string> ForwardHistory => _navigation.ForwardHistory;
+
+    public void GoBackBy(int steps) => _navigation.GoBack(steps);
+
+    public void GoForwardBy(int steps) => _navigation.GoForward(steps);
+
     public bool AllowsPathWithinLock(string path)
     {
         if (!IsLocked)
