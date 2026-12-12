@@ -1206,7 +1206,7 @@
                             <!-- Breadcrumb mode -->
                             <DockPanel x:Name="BreadcrumbBar" Visibility="Visible" Background="Transparent"
                                        MouseLeftButtonDown="BreadcrumbBar_MouseDown">
-                                <Image Source="{Binding Converter={StaticResource ShellIconConverter}}" 
+                                <Image Source="{Binding CurrentPanePath, Converter={StaticResource ShellIconConverter}}"
                                        Width="16" Height="16" Margin="4,0,2,0" VerticalAlignment="Center" />
                                 <Button DockPanel.Dock="Right" Content="..>" FontSize="10" FontWeight="Bold"
                                         ToolTip="Switch to Edit Mode" Width="24" BorderThickness="0" Background="Transparent"
@@ -1282,7 +1282,7 @@
 
                             <!-- Edit mode (TextBox) -->
                             <DockPanel x:Name="AddressBarPanel" Visibility="Collapsed">
-                                <Image Source="{Binding Converter={StaticResource ShellIconConverter}}" 
+                                <Image Source="{Binding CurrentPanePath, Converter={StaticResource ShellIconConverter}}"
                                        Width="16" Height="16" Margin="4,0,2,0" VerticalAlignment="Center" />
                                 <Button DockPanel.Dock="Right" Command="{Binding NavigateToAddressCommand}"
                                         ToolTip="Go" Padding="4,0" MinWidth="24" BorderThickness="0" Background="Transparent">
