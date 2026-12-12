@@ -46,6 +46,7 @@ Menus, shortcuts and the status bar were also organised differently, so muscle m
 | 17 | Folder tree behaviour | Auto-expand on browse, auto-collapse other branches, centre on browse | Expands and scrolls to the current folder; no auto-collapse | TODO |
 | 17a | Address bar mode | Path shown as editable text by default; breadcrumb view is an option | Breadcrumb by default; the persisted 'edit mode' pulled keyboard focus back into the address bar on every focus change | FIXED |
 | 17b | Tree look | Dotted connector lines and +/- boxes in the Bookmarks and Folders trees, ~18px rows | Stock WPF triangles, no lines | FIXED |
+| 17c | Panel and bar toolbars | Small icon toolbars (Stack toolbar, drive bar, bookmarks toolbar) | Rows of text buttons ("Copy all to...", "+ Save Current", "Delete"), boxed bookmarks bar | FIXED |
 | 18 | Dockable/floating panels, toolbar customizer, skins, languages, text editor tab, plugins | Present | Absent | WONTFIX (out of scope for a look-and-feel pass) |
 
 ## Needs a Windows test
@@ -67,6 +68,7 @@ Everything marked FIXED compiles with 0 warnings / 0 errors, but please eyeball 
 - **Quickview (#16)**: the toolbar Quickview button, Ctrl+3, F7 and View → Panels → Quickview add a Quickview tab to the left panel group and select it; image / text / markdown previews render inside the narrower panel; closing it from the caption X or the same shortcuts removes the tab.
 - **Address bar (#17a)**: starts in text mode showing the full path with folder icon; typing + Enter navigates and focus moves to the file list; Esc restores the path; clicking elsewhere leaves the box without focus jumping back; the breadcrumb button switches to breadcrumbs and the text button switches back, and the choice survives a restart; in breadcrumb mode clicking the empty part or Alt+D gives a temporary text box that reverts on Enter/Esc/focus loss; the Go button navigates to what was typed.
 - **Trees (#17b)**: both trees draw dotted connector lines and +/- boxes; expanding/collapsing by clicking the box works; selection highlight covers icon + text; lazy-loaded folders still expand; bookmark drag-and-drop before/into/after markers still line up. Known limitation: a connector line is not redrawn when a new last sibling is added until the branch is collapsed and re-expanded.
+- **Panel toolbars (#17c)**: Stack and Searches panels have icon toolbars with tooltips; drive buttons and the bookmarks toolbar (View → Toolbars → Bookmarks) are flat with the warm hover; dragging a bookmark along the bookmarks toolbar still shows the insertion mark.
 _(filled in as items are fixed)_
 
 ## Notes for whoever resumes this

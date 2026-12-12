@@ -3714,7 +3714,7 @@ public partial class MainWindow : Window
             : (Brush)FindResource("ClassicPaneBorderBrush");
         BookmarksBarDropZone.Background = isActive
             ? new SolidColorBrush(Color.FromRgb(0xCC, 0xE4, 0xF7))
-            : new SolidColorBrush(Color.FromRgb(0xF5, 0xF6, 0xF8));
+            : (Brush)FindResource("ClassicChromeBrush");
     }
 
     private async Task HandleDropAsync(DragEventArgs e, FileListViewModel? fileList)

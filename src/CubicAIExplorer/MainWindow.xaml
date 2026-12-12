@@ -718,13 +718,12 @@
 
         <Border x:Name="BookmarksBarDropZone"
                 DockPanel.Dock="Top"
-                Margin="4,0,4,4"
-                Padding="4"
+                Padding="2,1,2,2"
                 AllowDrop="True"
                 Visibility="{Binding IsBookmarksBarVisible, Converter={StaticResource BoolToVisibility}}"
                 BorderBrush="{StaticResource ClassicPaneBorderBrush}"
-                BorderThickness="1"
-                Background="#F5F6F8"
+                BorderThickness="0"
+                Background="{StaticResource ClassicChromeBrush}"
                 DragEnter="BookmarksBar_DragEnter"
                 DragOver="BookmarksBar_DragOver"
                 DragLeave="BookmarksBar_DragLeave"
@@ -741,14 +740,15 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type models:BookmarkItem}">
-                            <Button Margin="0,0,6,0"
-                                    Padding="8,4"
-                                    MinHeight="28"
+                            <Button Margin="0,0,2,0"
+                                    Padding="4,2"
+                                    MinHeight="22"
+                                    Background="Transparent"
+                                    BorderThickness="0"
                                     Click="BookmarkBarButton_Click"
                                     PreviewMouseUp="BookmarkBar_PreviewMouseUp"
                                     PreviewMouseLeftButtonDown="BookmarkBar_PreviewMouseLeftButtonDown"
                                     PreviewMouseMove="BookmarkBar_PreviewMouseMove"
-                                    Cursor="Hand"
                                     ToolTip="{Binding Path}">
                                 <Button.ContextMenu>
                                     <ContextMenu>
@@ -1098,22 +1098,20 @@
                         <TabItem x:Name="StackPanelTab" Header="Stack"
                                  Visibility="{Binding IsDropStackVisible, Converter={StaticResource BoolToVisibility}}">
                             <DockPanel>
-                                <DockPanel DockPanel.Dock="Top" Margin="4,4,4,2">
-                                    <Button Content="Copy all to..."
-                                            Padding="6,2"
-                                            Margin="0,0,4,0"
-                                            Click="DropStackCopyTo_Click"
-                                            IsEnabled="{Binding HasDropStackItems}" />
-                                    <Button Content="Move all to..."
-                                            Padding="6,2"
-                                            Margin="0,0,4,0"
-                                            Click="DropStackMoveTo_Click"
-                                            IsEnabled="{Binding HasDropStackItems}" />
-                                    <Button Content="Clear"
-                                            Padding="6,2"
-                                            Command="{Binding ClearDropStackCommand}"
-                                            IsEnabled="{Binding HasDropStackItems}" />
-                                </DockPanel>
+                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Background="{StaticResource ClassicChromeBrush}">
+                                    <Button Style="{StaticResource ToolbarButtonStyle}" ToolTip="Copy all to..."
+                                            Click="DropStackCopyTo_Click" IsEnabled="{Binding HasDropStackItems}">
+                                        <Image Source="Resources/Toolbar/16/copy.png" Width="16" Height="16" />
+                                    </Button>
+                                    <Button Style="{StaticResource ToolbarButtonStyle}" ToolTip="Move all to..."
+                                            Click="DropStackMoveTo_Click" IsEnabled="{Binding HasDropStackItems}">
+                                        <Image Source="Resources/Toolbar/16/move.png" Width="16" Height="16" />
+                                    </Button>
+                                    <Button Style="{StaticResource ToolbarButtonStyle}" ToolTip="Clear List"
+                                            Command="{Binding ClearDropStackCommand}" IsEnabled="{Binding HasDropStackItems}">
+                                        <Image Source="Resources/Toolbar/16/edit-clear.png" Width="16" Height="16" />
+                                    </Button>
+                                </StackPanel>
                                 <Border
                                         AllowDrop="True"
                                         DragEnter="DropStack_DragEnter"
@@ -1167,8 +1165,8 @@
                                                 <DataTemplate DataType="{x:Type models:DropStackItem}">
                                                     <DockPanel Margin="2">
                                                         <Button DockPanel.Dock="Right"
-                                                                Content="Delete"
-                                                                Padding="6,1"
+                                                                Style="{StaticResource PanelCaptionButtonStyle}"
+                                                                ToolTip="Remove from Stack"
                                                                 Margin="8,0,0,0"
                                                                 Command="{Binding DataContext.RemoveDropStackItemCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                                                 CommandParameter="{Binding}" />
@@ -1201,21 +1199,20 @@
                         <TabItem x:Name="SearchesPanelTab" Header="Searches"
                                  Visibility="{Binding IsSavedSearchesVisible, Converter={StaticResource BoolToVisibility}}">
                             <DockPanel>
-                                <DockPanel DockPanel.Dock="Top" Margin="4,4,4,2">
-                                    <Button Content="+ Save Current"
-                                            Command="{Binding AddCurrentSearchCommand}"
-                                            Padding="6,2"
-                                            Margin="0,0,4,0" />
-                                    <Button Content="Rename"
-                                            Command="{Binding RenameSavedSearchCommand}"
-                                            CommandParameter="{Binding SelectedSavedSearch}"
-                                            Padding="6,2"
-                                            Margin="0,0,4,0" />
-                                    <Button Content="- Remove"
-                                            Command="{Binding RemoveSavedSearchCommand}"
-                                            CommandParameter="{Binding SelectedSavedSearch}"
-                                            Padding="6,2" />
-                                </DockPanel>
+                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Background="{StaticResource ClassicChromeBrush}">
+                                    <Button Style="{StaticResource ToolbarButtonStyle}" ToolTip="Save Current Search"
+                                            Command="{Binding AddCurrentSearchCommand}">
+                                        <Image Source="Resources/Toolbar/16/save.png" Width="16" Height="16" />
+                                    </Button>
+                                    <Button Style="{StaticResource ToolbarButtonStyle}" ToolTip="Rename"
+                                            Command="{Binding RenameSavedSearchCommand}" CommandParameter="{Binding SelectedSavedSearch}">
+                                        <Image Source="Resources/Toolbar/16/rename.png" Width="16" Height="16" />
+                                    </Button>
+                                    <Button Style="{StaticResource ToolbarButtonStyle}" ToolTip="Remove"
+                                            Command="{Binding RemoveSavedSearchCommand}" CommandParameter="{Binding SelectedSavedSearch}">
+                                        <Image Source="Resources/Toolbar/16/delete.png" Width="16" Height="16" />
+                                    </Button>
+                                </StackPanel>
                                 <Border Style="{StaticResource ClassicPaneSurfaceStyle}">
                                     <ListBox x:Name="SavedSearchList"
                                         BorderThickness="0"
@@ -1265,7 +1262,7 @@
                     </Border>
                     <Border DockPanel.Dock="Top" Background="{StaticResource ClassicChromeBrush}" Visibility="{Binding IsDrivesVisible, Converter={StaticResource BoolToVisibility}}">
                         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                            <ItemsControl ItemsSource="{Binding Drives}" Margin="4,2">
+                            <ItemsControl ItemsSource="{Binding Drives}" Margin="2,1">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <StackPanel Orientation="Horizontal" />
@@ -1273,15 +1270,15 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Button Command="{Binding DataContext.NavigateToDriveCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                        <Button Style="{StaticResource ToolbarButtonStyle}"
+                                                Command="{Binding DataContext.NavigateToDriveCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding}"
                                                 ToolTip="{Binding Name}"
-                                                Margin="0,0,4,0" Padding="4,2"
-                                                Background="Transparent" BorderThickness="0">
+                                                Padding="3,1">
                                             <StackPanel Orientation="Horizontal">
                                                 <Image Source="{Binding Converter={StaticResource ShellIconConverter}}"
                                                        Width="16" Height="16" Margin="0,0,4,0" />
-                                                <TextBlock Text="{Binding Name[0]}" VerticalAlignment="Center" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Name[0]}" VerticalAlignment="Center" />
                                             </StackPanel>
                                         </Button>
                                     </DataTemplate>
