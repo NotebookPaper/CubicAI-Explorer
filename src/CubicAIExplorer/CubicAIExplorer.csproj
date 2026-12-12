@@ -35,6 +35,7 @@
   <ItemGroup>
     <Resource Include="Resources\appicon.png" />
     <Resource Include="Resources\appicon-v2.ico" />
+    <Resource Include="Resources\Toolbar\**\*.png" />
   </ItemGroup>
 
 </Project>

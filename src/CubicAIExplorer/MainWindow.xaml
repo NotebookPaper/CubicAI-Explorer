@@ -280,167 +280,80 @@
             </MenuItem>
         </Menu>
 
-        <!-- Toolbar -->
-        <ToolBarTray DockPanel.Dock="Top" IsLocked="True" Visibility="{Binding IsToolbarVisible, Converter={StaticResource BoolToVisibility}}">
-            <ToolBar Band="0" BandIndex="0">
-                <!-- Navigation -->
-                <Button Command="{Binding GoBackCommand}" ToolTip="Back (Alt+Left)" Padding="4,2" MinWidth="26">
-                    <Image Source="{StaticResource IconBack}" Width="16" Height="16" />
+        <!-- Top toolbars: Navigation + View, with the original's large icons -->
+        <Border DockPanel.Dock="Top" Background="{StaticResource ClassicChromeBrush}" Padding="2,1,2,2"
+                Visibility="{Binding IsToolbarVisible, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Orientation="Horizontal">
+                <Border Style="{StaticResource ToolbarGripStyle}" />
+                <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding GoBackCommand}" ToolTip="Back (Alt+Left)">
+                    <Image Source="{StaticResource IconBack}" Width="24" Height="24" />
                 </Button>
-                <Button Command="{Binding GoForwardCommand}" ToolTip="Forward (Alt+Right)" Padding="4,2" MinWidth="26">
-                    <Image Source="{StaticResource IconForward}" Width="16" Height="16" />
+                <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding GoForwardCommand}" ToolTip="Forward (Alt+Right)">
+                    <Image Source="{StaticResource IconForward}" Width="24" Height="24" />
                 </Button>
-                <Button Command="{Binding NavigateUpCommand}" ToolTip="Up (Backspace)" Padding="4,2" MinWidth="26">
-                    <Image Source="{StaticResource IconUp}" Width="16" Height="16" />
+                <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding NavigateUpCommand}" ToolTip="Folder Up (Backspace)">
+                    <Image Source="{StaticResource IconUp}" Width="24" Height="24" />
                 </Button>
-                <Separator />
-                <!-- File Operations -->
-                <Button Command="{Binding CutCommand}" ToolTip="Cut (Ctrl+X)" Padding="4,2" MinWidth="26">
-                    <Image Source="{StaticResource IconCut}" Width="16" Height="16" />
+                <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding RefreshCommand}" ToolTip="Refresh (F5)">
+                    <Image Source="{StaticResource IconRefresh}" Width="24" Height="24" />
                 </Button>
-                <Button Command="{Binding CopyCommand}" ToolTip="Copy (Ctrl+C)" Padding="4,2" MinWidth="26">
-                    <Image Source="{StaticResource IconCopy}" Width="16" Height="16" />
+                <Border Style="{StaticResource ToolbarSeparatorStyle}" />
+                <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding NewTabCommand}" ToolTip="Add Tab (Ctrl+T)">
+                    <Image Source="{StaticResource IconTabAdd}" Width="24" Height="24" />
                 </Button>
-                <Button Command="{Binding PasteCommand}" ToolTip="Paste (Ctrl+V)" Padding="4,2" MinWidth="26">
-                    <Image Source="{StaticResource IconPaste}" Width="16" Height="16" />
+                <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding CloseTabCommand}" CommandParameter="{Binding ActiveTab}" ToolTip="Close Tab (Ctrl+W)">
+                    <Image Source="{StaticResource IconTabClose}" Width="24" Height="24" />
                 </Button>
-                <Separator />
-                <Button Command="{Binding DeleteCommand}" ToolTip="Delete (Del)" Padding="4,2" MinWidth="26">
-                    <Image Source="{StaticResource IconDelete}" Width="16" Height="16" />
+                <Border Style="{StaticResource ToolbarSeparatorStyle}" />
+                <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding TogglePreviewCommand}" ToolTip="Quickview">
+                    <Image Source="{StaticResource IconQuickview}" Width="24" Height="24" />
                 </Button>
-                <Separator />
-                <Button Command="{Binding UndoCommand}" ToolTip="{Binding ActiveUndoDescription}" Padding="4,2" MinWidth="26">
-                    <Image Source="{StaticResource IconUndo}" Width="16" Height="16" />
+                <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding SearchInFolderCommand}" ToolTip="File Search">
+                    <Image Source="{StaticResource IconSearchLarge}" Width="24" Height="24" />
                 </Button>
-                <Button Command="{Binding RedoCommand}" ToolTip="{Binding ActiveRedoDescription}" Padding="4,2" MinWidth="26">
-                    <Image Source="{StaticResource IconRedo}" Width="16" Height="16" />
+                <Border Width="8" />
+                <Border Style="{StaticResource ToolbarGripStyle}" />
+                <Button Click="ViewMode_List_Click" ToolTip="List">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource ToolbarButtonStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding CurrentPaneFileList.ViewMode}" Value="List">
+                                    <Setter Property="Background" Value="{StaticResource ToolbarCheckedBrush}" />
+                                    <Setter Property="BorderBrush" Value="{StaticResource ToolbarCheckedBorderBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <Image Source="{StaticResource IconViewList}" Width="24" Height="24" />
                 </Button>
-                <Separator />
-                <Button Command="{Binding RefreshCommand}" ToolTip="Refresh (F5)" Padding="4,2" MinWidth="26">
-                    <Image Source="{StaticResource IconRefresh}" Width="16" Height="16" />
+                <Button Click="ViewMode_Details_Click" ToolTip="Details">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource ToolbarButtonStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding CurrentPaneFileList.ViewMode}" Value="Details">
+                                    <Setter Property="Background" Value="{StaticResource ToolbarCheckedBrush}" />
+                                    <Setter Property="BorderBrush" Value="{StaticResource ToolbarCheckedBorderBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <Image Source="{StaticResource IconViewDetails}" Width="24" Height="24" />
                 </Button>
-                
-                <Separator />
-                
-                <!-- Inline Address Bar -->
-                <Border Margin="4,2" Background="White" BorderBrush="#A0A0A0" BorderThickness="1" CornerRadius="2"
-                        Visibility="{Binding IsAddressBarVisible, Converter={StaticResource BoolToVisibility}}">
-                    <Grid>
-                        <!-- Breadcrumb mode -->
-                        <DockPanel x:Name="BreadcrumbBar" Visibility="Visible" Background="Transparent"
-                                   MouseLeftButtonDown="BreadcrumbBar_MouseDown">
-                            <Image Source="{Binding Converter={StaticResource ShellIconConverter}}" 
-                                   Width="16" Height="16" Margin="4,0,2,0" VerticalAlignment="Center" />
-                            <Button DockPanel.Dock="Right" Content="..>" FontSize="10" FontWeight="Bold"
-                                    ToolTip="Switch to Edit Mode" Width="24" BorderThickness="0" Background="Transparent"
-                                    Click="SwitchToEditMode_Click" />
-                            <ItemsControl x:Name="BreadcrumbItems" ItemsSource="{Binding BreadcrumbSegments}"
-                                          VerticalAlignment="Center">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <StackPanel Orientation="Horizontal" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="\" Foreground="#999999" VerticalAlignment="Center"
-                                                       Margin="0,0,0,0" FontSize="11"
-                                                       Visibility="{Binding SeparatorVisibility}" />
-                                            <Button Content="{Binding DisplayName}" Tag="{Binding FullPath}"
-                                                    Click="BreadcrumbSegment_Click"
-                                                    Background="Transparent" BorderThickness="0"
-                                                    Padding="3,1" Cursor="Hand"
-                                                    FontSize="12">
-                                                <Button.Style>
-                                                    <Style TargetType="Button">
-                                                        <Style.Triggers>
-                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter Property="Foreground" Value="#2255AA" />
-                                                                <Setter Property="Background" Value="#E0EEFF" />
-                                                            </Trigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Button.Style>
-                                            </Button>
-                                            <Button Content="v"
-                                                    Click="BreadcrumbDropdownButton_Click"
-                                                    Background="Transparent"
-                                                    BorderThickness="0"
-                                                    Padding="2,1"
-                                                    Margin="0,0,2,0"
-                                                    Cursor="Hand"
-                                                    FontSize="10"
-                                                    VerticalAlignment="Center"
-                                                    Visibility="{Binding DropdownVisibility}">
-                                                <Button.Style>
-                                                    <Style TargetType="Button">
-                                                        <Style.Triggers>
-                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter Property="Foreground" Value="#2255AA" />
-                                                                <Setter Property="Background" Value="#E0EEFF" />
-                                                            </Trigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Button.Style>
-                                                <Button.ContextMenu>
-                                                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
-                                                                 ItemsSource="{Binding DropdownItems}">
-                                                        <ContextMenu.ItemContainerStyle>
-                                                            <Style TargetType="MenuItem">
-                                                                <Setter Property="Header" Value="{Binding DisplayName}" />
-                                                                <Setter Property="Tag" Value="{Binding FullPath}" />
-                                                                <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
-                                                                <EventSetter Event="Click" Handler="BreadcrumbDropdownItem_Click" />
-                                                            </Style>
-                                                        </ContextMenu.ItemContainerStyle>
-                                                    </ContextMenu>
-                                                </Button.ContextMenu>
-                                            </Button>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </DockPanel>
-
-                        <!-- Edit mode (TextBox) -->
-                        <DockPanel x:Name="AddressBarPanel" Visibility="Collapsed">
-                            <Image Source="{Binding Converter={StaticResource ShellIconConverter}}" 
-                                   Width="16" Height="16" Margin="4,0,2,0" VerticalAlignment="Center" />
-                            <Button DockPanel.Dock="Right" Command="{Binding NavigateToAddressCommand}"
-                                    ToolTip="Go" Padding="4,0" MinWidth="24" BorderThickness="0" Background="Transparent">
-                                <Image Source="{StaticResource IconGo}" Width="14" Height="14" />
-                            </Button>
-                            <TextBox x:Name="AddressBar"
-                                     Text="{Binding AddressBarText, UpdateSourceTrigger=PropertyChanged}"
-                                     KeyDown="AddressBar_KeyDown"
-                                     GotFocus="AddressBar_GotFocus"
-                                     LostKeyboardFocus="AddressBar_LostFocus"
-                                     PreviewMouseDown="AddressBar_PreviewMouseDown"
-                                     TextChanged="AddressBar_TextChanged"
-                                     VerticalContentAlignment="Center" Padding="2,0"
-                                     BorderThickness="0" Background="Transparent"
-                                     TabIndex="10" />
-                        </DockPanel>
-                        
-                        <Popup x:Name="AddressAutoCompletePopup"
-                               PlacementTarget="{Binding ElementName=AddressBar}"
-                               Placement="Bottom"
-                               StaysOpen="False"
-                               AllowsTransparency="True"
-                               Width="{Binding ActualWidth, ElementName=AddressBar}">
-                            <Border BorderBrush="#999999" BorderThickness="1" Background="White"
-                                    MaxHeight="250">
-                                <ListBox x:Name="AutoCompleteList"
-                                         ItemsSource="{Binding AddressSuggestions}"
-                                         MaxHeight="240"
-                                         PreviewMouseLeftButtonUp="AutoComplete_Select" />
-                            </Border>
-                        </Popup>
-                    </Grid>
-                </Border>
-            </ToolBar>
-        </ToolBarTray>
+                <Button Click="ViewMode_Tiles_Click" ToolTip="Tiles">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource ToolbarButtonStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding CurrentPaneFileList.ViewMode}" Value="Tiles">
+                                    <Setter Property="Background" Value="{StaticResource ToolbarCheckedBrush}" />
+                                    <Setter Property="BorderBrush" Value="{StaticResource ToolbarCheckedBorderBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <Image Source="{StaticResource IconViewTiles}" Width="24" Height="24" />
+                </Button>
+            </StackPanel>
+        </Border>
 
         <!-- Tab Bar -->
         <DockPanel DockPanel.Dock="Top" Background="{StaticResource ClassicChromeBrush}" Visibility="{Binding IsTabsVisible, Converter={StaticResource BoolToVisibility}}">
@@ -1254,8 +1167,156 @@
                    Style="{StaticResource ClassicSplitterThumbStyle}"
                    DragDelta="MainVerticalSplitter_DragDelta" />
 
-            <!-- File List Panel -->
-            <Grid Grid.Column="2">
+            <!-- Page: Edit toolbar + address bar above the file list, as in the original tab page -->
+            <DockPanel Grid.Column="2">
+                <DockPanel DockPanel.Dock="Top" Background="{StaticResource ClassicChromeBrush}">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="2,1,0,1"
+                                Visibility="{Binding IsToolbarVisible, Converter={StaticResource BoolToVisibility}}">
+                        <Border Style="{StaticResource ToolbarGripStyle}" />
+                        <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding CopyCommand}" ToolTip="Copy (Ctrl+C)">
+                            <Image Source="{StaticResource IconCopy}" Width="16" Height="16" />
+                        </Button>
+                        <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding CutCommand}" ToolTip="Cut (Ctrl+X)">
+                            <Image Source="{StaticResource IconCut}" Width="16" Height="16" />
+                        </Button>
+                        <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding PasteCommand}" ToolTip="Paste (Ctrl+V)">
+                            <Image Source="{StaticResource IconPaste}" Width="16" Height="16" />
+                        </Button>
+                        <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding DeleteCommand}" ToolTip="Delete (Del)">
+                            <Image Source="{StaticResource IconDelete}" Width="16" Height="16" />
+                        </Button>
+                        <Border Style="{StaticResource ToolbarSeparatorStyle}" />
+                        <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding UndoCommand}" ToolTip="{Binding ActiveUndoDescription}">
+                            <Image Source="{StaticResource IconUndo}" Width="16" Height="16" />
+                        </Button>
+                        <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding RedoCommand}" ToolTip="{Binding ActiveRedoDescription}">
+                            <Image Source="{StaticResource IconRedo}" Width="16" Height="16" />
+                        </Button>
+                        <Border Style="{StaticResource ToolbarSeparatorStyle}" />
+                        <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding NewFolderCommand}" ToolTip="New Folder (Ctrl+N)">
+                            <Image Source="{StaticResource IconNewFolder}" Width="16" Height="16" />
+                        </Button>
+                        <Border Style="{StaticResource ToolbarGripStyle}" Margin="4,3,2,3" />
+                    </StackPanel>
+                    <!-- Address bar -->
+                    <Border Margin="2,2,3,2" Background="White" BorderBrush="{StaticResource AddressBarBorderBrush}" BorderThickness="1" MinHeight="22"
+                            Visibility="{Binding IsAddressBarVisible, Converter={StaticResource BoolToVisibility}}">
+                        <Grid>
+                            <!-- Breadcrumb mode -->
+                            <DockPanel x:Name="BreadcrumbBar" Visibility="Visible" Background="Transparent"
+                                       MouseLeftButtonDown="BreadcrumbBar_MouseDown">
+                                <Image Source="{Binding Converter={StaticResource ShellIconConverter}}" 
+                                       Width="16" Height="16" Margin="4,0,2,0" VerticalAlignment="Center" />
+                                <Button DockPanel.Dock="Right" Content="..>" FontSize="10" FontWeight="Bold"
+                                        ToolTip="Switch to Edit Mode" Width="24" BorderThickness="0" Background="Transparent"
+                                        Click="SwitchToEditMode_Click" />
+                                <ItemsControl x:Name="BreadcrumbItems" ItemsSource="{Binding BreadcrumbSegments}"
+                                              VerticalAlignment="Center">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="\" Foreground="#999999" VerticalAlignment="Center"
+                                                           Margin="0,0,0,0" FontSize="11"
+                                                           Visibility="{Binding SeparatorVisibility}" />
+                                                <Button Content="{Binding DisplayName}" Tag="{Binding FullPath}"
+                                                        Click="BreadcrumbSegment_Click"
+                                                        Background="Transparent" BorderThickness="0"
+                                                        Padding="3,1" Cursor="Hand"
+                                                        FontSize="12">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button">
+                                                            <Style.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter Property="Foreground" Value="#2255AA" />
+                                                                    <Setter Property="Background" Value="#E0EEFF" />
+                                                                </Trigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                                <Button Content="v"
+                                                        Click="BreadcrumbDropdownButton_Click"
+                                                        Background="Transparent"
+                                                        BorderThickness="0"
+                                                        Padding="2,1"
+                                                        Margin="0,0,2,0"
+                                                        Cursor="Hand"
+                                                        FontSize="10"
+                                                        VerticalAlignment="Center"
+                                                        Visibility="{Binding DropdownVisibility}">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button">
+                                                            <Style.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter Property="Foreground" Value="#2255AA" />
+                                                                    <Setter Property="Background" Value="#E0EEFF" />
+                                                                </Trigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                    <Button.ContextMenu>
+                                                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
+                                                                     ItemsSource="{Binding DropdownItems}">
+                                                            <ContextMenu.ItemContainerStyle>
+                                                                <Style TargetType="MenuItem">
+                                                                    <Setter Property="Header" Value="{Binding DisplayName}" />
+                                                                    <Setter Property="Tag" Value="{Binding FullPath}" />
+                                                                    <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
+                                                                    <EventSetter Event="Click" Handler="BreadcrumbDropdownItem_Click" />
+                                                                </Style>
+                                                            </ContextMenu.ItemContainerStyle>
+                                                        </ContextMenu>
+                                                    </Button.ContextMenu>
+                                                </Button>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </DockPanel>
+
+                            <!-- Edit mode (TextBox) -->
+                            <DockPanel x:Name="AddressBarPanel" Visibility="Collapsed">
+                                <Image Source="{Binding Converter={StaticResource ShellIconConverter}}" 
+                                       Width="16" Height="16" Margin="4,0,2,0" VerticalAlignment="Center" />
+                                <Button DockPanel.Dock="Right" Command="{Binding NavigateToAddressCommand}"
+                                        ToolTip="Go" Padding="4,0" MinWidth="24" BorderThickness="0" Background="Transparent">
+                                    <Image Source="{StaticResource IconGo}" Width="14" Height="14" />
+                                </Button>
+                                <TextBox x:Name="AddressBar"
+                                         Text="{Binding AddressBarText, UpdateSourceTrigger=PropertyChanged}"
+                                         KeyDown="AddressBar_KeyDown"
+                                         GotFocus="AddressBar_GotFocus"
+                                         LostKeyboardFocus="AddressBar_LostFocus"
+                                         PreviewMouseDown="AddressBar_PreviewMouseDown"
+                                         TextChanged="AddressBar_TextChanged"
+                                         VerticalContentAlignment="Center" Padding="2,0"
+                                         BorderThickness="0" Background="Transparent"
+                                         TabIndex="10" />
+                            </DockPanel>
+                        
+                            <Popup x:Name="AddressAutoCompletePopup"
+                                   PlacementTarget="{Binding ElementName=AddressBar}"
+                                   Placement="Bottom"
+                                   StaysOpen="False"
+                                   AllowsTransparency="True"
+                                   Width="{Binding ActualWidth, ElementName=AddressBar}">
+                                <Border BorderBrush="#999999" BorderThickness="1" Background="White"
+                                        MaxHeight="250">
+                                    <ListBox x:Name="AutoCompleteList"
+                                             ItemsSource="{Binding AddressSuggestions}"
+                                             MaxHeight="240"
+                                             PreviewMouseLeftButtonUp="AutoComplete_Select" />
+                                </Border>
+                            </Popup>
+                        </Grid>
+                    </Border>
+                </DockPanel>
+            <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -1691,6 +1752,7 @@
                     </Border>
                 </Grid>
             </Grid>
+            </DockPanel>
         </Grid>
     </DockPanel>
 </Window>

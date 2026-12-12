@@ -28,9 +28,9 @@ Menus, shortcuts and the status bar were also organised differently, so muscle m
 | # | Area | Original | Rewrite (before this pass) | Status |
 |---|------|----------|----------------------------|--------|
 | 1 | Left column layout | Tabbed panel group on top (Bookmarks, Quickview, Filters, Stack; tabs along the bottom, caption bar on top), Folders panel below with the drive bar on its top edge | Five stacked sections (Recent, Bookmarks, Saved Searches, Drop Stack, Folders), each with a bold gradient header and a 6px blue splitter | FIXED (Quickview and Filters tabs tracked as #16 / #12) |
-| 2 | Toolbars | Row under the menu: Navigation toolbar with 24px icons (Back, Forward, Folder Up, Refresh, Add Tab, Close Tab, File Search) and View toolbar (view-style buttons). Edit toolbar (Copy, Cut, Paste, Delete, filter, New, New Folder) sits *inside the page*, left of the address bar | One toolbar of 16px hand-drawn vector icons with the address bar squeezed into it | TODO |
-| 3 | Toolbar icons | The CubicExplorer icon set | Flat hand-drawn vector shapes | TODO |
-| 4 | Address bar position | Inside the tab page, above the file list, to the right of the Edit toolbar | In the top toolbar, above the tab bar | TODO |
+| 2 | Toolbars | Row under the menu: Navigation toolbar with 24px icons (Back, Forward, Folder Up, Refresh, Add Tab, Close Tab, File Search) and View toolbar (view-style buttons). Edit toolbar (Copy, Cut, Paste, Delete, filter, New, New Folder) sits *inside the page*, left of the address bar | One toolbar of 16px hand-drawn vector icons with the address bar squeezed into it | FIXED |
+| 3 | Toolbar icons | The CubicExplorer icon set | Flat hand-drawn vector shapes | FIXED (original PNG icons imported under MPL 1.1, see `Resources/Toolbar/NOTICE.txt`) |
+| 4 | Address bar position | Inside the tab page, above the file list, to the right of the Edit toolbar | In the top toolbar, above the tab bar | FIXED |
 | 5 | Colours and chrome | White panels, light toolbar background, thin neutral splitters, plain panel captions | Blue gradients on everything, blue pane borders, tinted pane backgrounds, 4–6px saturated blue splitters | TODO |
 | 6 | Bookmarks panel | Just the tree; everything else is on the context menu | Tree plus a row of "+ Bookmark / + Folder / - Remove" buttons | FIXED |
 | 7 | Status bar | `0/14 Selected` · `0 Bytes / 913 KB` on the left, selected item's type/date/size on the right | `Left pane: <text>` · full path | TODO |
@@ -52,6 +52,7 @@ Nothing in this pass could be run (the work was done on Linux; only `dotnet buil
 Everything marked FIXED compiles with 0 warnings / 0 errors, but please eyeball these on Windows:
 
 - **Left column (#1, #6)**: panel tabs along the bottom switch panels; the caption shows the active panel name; the caption X hides the panel (re-show from View); closing every panel collapses the column; dragging the splitter between the group and Folders resizes both; right-click empty space in Bookmarks shows Add Category / Add Bookmark / Refresh; right-click a bookmark shows the bookmark menu (not the shell menu).
+- **Toolbars (#2–#4)**: top row shows Back / Forward / Folder Up / Refresh · Add Tab / Close Tab · Quickview / File Search, then List / Details / Tiles with the current view highlighted; all icons render (they are PNG resources loaded by pack URI — a blank button means a bad URI); disabled buttons look dimmed; Copy/Cut/Paste/Delete/Undo/Redo/New Folder sit left of the address bar above the file list; address bar breadcrumb/edit switching and autocomplete still work in the new position.
 _(filled in as items are fixed)_
 
 ## Notes for whoever resumes this

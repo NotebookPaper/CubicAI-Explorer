@@ -1,0 +1,9 @@
+The PNG files in this folder are the toolbar icons of the original CubicExplorer
+(Graphics/Toolbar_Icons in the CubicExplorer source tree), used unmodified apart
+from lower-casing the file names.
+
+CubicExplorer - Copyright 2006-2012 Marko Savolainen - http://www.cubicreality.com
+Licensed under the Mozilla Public License 1.1.
+
+These files remain under the MPL 1.1 regardless of the license of the rest of
+this repository.

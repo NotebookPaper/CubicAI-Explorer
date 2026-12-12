@@ -149,132 +149,96 @@
         <converters:GridLengthConverter x:Key="GridLengthConverter" />
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
 
-        <!-- Toolbar Icon Resources (vector, resolution-independent) -->
-        <DrawingImage x:Key="IconBack">
-            <DrawingImage.Drawing>
-                <GeometryDrawing Brush="#3366AA" Geometry="M 12,2 L 4,8 L 12,14 L 12,10 L 15,10 L 15,6 L 12,6 Z" />
-            </DrawingImage.Drawing>
-        </DrawingImage>
-        <DrawingImage x:Key="IconForward">
-            <DrawingImage.Drawing>
-                <GeometryDrawing Brush="#3366AA" Geometry="M 4,2 L 12,8 L 4,14 L 4,10 L 1,10 L 1,6 L 4,6 Z" />
-            </DrawingImage.Drawing>
-        </DrawingImage>
-        <DrawingImage x:Key="IconUp">
-            <DrawingImage.Drawing>
-                <GeometryDrawing Brush="#3366AA" Geometry="M 2,12 L 8,4 L 14,12 L 10,12 L 10,15 L 6,15 L 6,12 Z" />
-            </DrawingImage.Drawing>
-        </DrawingImage>
-        <DrawingImage x:Key="IconCut">
-            <DrawingImage.Drawing>
-                <DrawingGroup>
-                    <GeometryDrawing Brush="#CC4444" Geometry="M 5,0 L 8,6 L 11,0 L 9.5,0 L 8,3 L 6.5,0 Z" />
-                    <GeometryDrawing Brush="#CC4444" Pen="{x:Null}">
-                        <GeometryDrawing.Geometry>
-                            <EllipseGeometry Center="5,10" RadiusX="3" RadiusY="3" />
-                        </GeometryDrawing.Geometry>
-                    </GeometryDrawing>
-                    <GeometryDrawing Brush="#FFFFFF">
-                        <GeometryDrawing.Geometry>
-                            <EllipseGeometry Center="5,10" RadiusX="1.5" RadiusY="1.5" />
-                        </GeometryDrawing.Geometry>
-                    </GeometryDrawing>
-                    <GeometryDrawing Brush="#CC4444" Pen="{x:Null}">
-                        <GeometryDrawing.Geometry>
-                            <EllipseGeometry Center="11,10" RadiusX="3" RadiusY="3" />
-                        </GeometryDrawing.Geometry>
-                    </GeometryDrawing>
-                    <GeometryDrawing Brush="#FFFFFF">
-                        <GeometryDrawing.Geometry>
-                            <EllipseGeometry Center="11,10" RadiusX="1.5" RadiusY="1.5" />
-                        </GeometryDrawing.Geometry>
-                    </GeometryDrawing>
-                </DrawingGroup>
-            </DrawingImage.Drawing>
-        </DrawingImage>
-        <DrawingImage x:Key="IconCopy">
-            <DrawingImage.Drawing>
-                <DrawingGroup>
-                    <GeometryDrawing Brush="#EEEECC" Geometry="M 3,3 L 3,15 L 11,15 L 11,3 Z">
-                        <GeometryDrawing.Pen>
-                            <Pen Brush="#886622" Thickness="1" />
-                        </GeometryDrawing.Pen>
-                    </GeometryDrawing>
-                    <GeometryDrawing Brush="#FEFFDD" Geometry="M 5,1 L 5,12 L 13,12 L 13,1 Z">
-                        <GeometryDrawing.Pen>
-                            <Pen Brush="#886622" Thickness="1" />
-                        </GeometryDrawing.Pen>
-                    </GeometryDrawing>
-                </DrawingGroup>
-            </DrawingImage.Drawing>
-        </DrawingImage>
-        <DrawingImage x:Key="IconPaste">
-            <DrawingImage.Drawing>
-                <DrawingGroup>
-                    <GeometryDrawing Brush="#CC9933" Geometry="M 1,4 L 1,15 L 10,15 L 10,4 Z">
-                        <GeometryDrawing.Pen>
-                            <Pen Brush="#886622" Thickness="1" />
-                        </GeometryDrawing.Pen>
-                    </GeometryDrawing>
-                    <GeometryDrawing Brush="#FEFFDD" Geometry="M 4,1 L 4,12 L 14,12 L 14,1 Z">
-                        <GeometryDrawing.Pen>
-                            <Pen Brush="#886622" Thickness="1" />
-                        </GeometryDrawing.Pen>
-                    </GeometryDrawing>
-                    <GeometryDrawing Brush="#AAAAAA" Geometry="M 6,2 L 6,4 L 12,4 L 12,2 Z" />
-                </DrawingGroup>
-            </DrawingImage.Drawing>
-        </DrawingImage>
-        <DrawingImage x:Key="IconDelete">
-            <DrawingImage.Drawing>
-                <DrawingGroup>
-                    <GeometryDrawing Brush="#DD3333" Geometry="M 3,2 L 2,3 L 6,8 L 2,13 L 3,14 L 8,10 L 13,14 L 14,13 L 10,8 L 14,3 L 13,2 L 8,6 Z" />
-                </DrawingGroup>
-            </DrawingImage.Drawing>
-        </DrawingImage>
-        <DrawingImage x:Key="IconUndo">
-            <DrawingImage.Drawing>
-                <DrawingGroup>
-                    <GeometryDrawing Brush="#3366AA" Geometry="M 2,7 L 7,3 L 7,5.5 C 10,5 13,6 14,10 C 12,7 10,7 7,7.5 L 7,10 Z" />
-                </DrawingGroup>
-            </DrawingImage.Drawing>
-        </DrawingImage>
-        <DrawingImage x:Key="IconRedo">
-            <DrawingImage.Drawing>
-                <DrawingGroup>
-                    <GeometryDrawing Brush="#3366AA" Geometry="M 14,7 L 9,3 L 9,5.5 C 6,5 3,6 2,10 C 4,7 6,7 9,7.5 L 9,10 Z" />
-                </DrawingGroup>
-            </DrawingImage.Drawing>
-        </DrawingImage>
-        <DrawingImage x:Key="IconGo">
-            <DrawingImage.Drawing>
-                <GeometryDrawing Brush="#339933" Geometry="M 3,2 L 13,8 L 3,14 Z" />
-            </DrawingImage.Drawing>
-        </DrawingImage>
-        <DrawingImage x:Key="IconRefresh">
-            <DrawingImage.Drawing>
-                <DrawingGroup>
-                    <GeometryDrawing Brush="#339933" Geometry="M 8,2 C 4,2 1,5 1,8 C 1,11 4,14 8,14 C 12,14 15,11 15,8 L 12,8 C 12,10 10,12 8,12 C 6,12 4,10 4,8 C 4,6 6,4 8,4 L 8,7 L 12,3.5 L 8,0 Z" />
-                </DrawingGroup>
-            </DrawingImage.Drawing>
-        </DrawingImage>
-        <DrawingImage x:Key="IconSearch">
-            <DrawingImage.Drawing>
-                <DrawingGroup>
-                    <GeometryDrawing Brush="#6699CC">
-                        <GeometryDrawing.Geometry>
-                            <EllipseGeometry Center="6.5,6.5" RadiusX="5" RadiusY="5" />
-                        </GeometryDrawing.Geometry>
-                    </GeometryDrawing>
-                    <GeometryDrawing Brush="#EAF2FD">
-                        <GeometryDrawing.Geometry>
-                            <EllipseGeometry Center="6.5,6.5" RadiusX="3" RadiusY="3" />
-                        </GeometryDrawing.Geometry>
-                    </GeometryDrawing>
-                    <GeometryDrawing Brush="#886622" Geometry="M 10,10 L 15,15 L 14,16 L 9,11 Z" />
-                </DrawingGroup>
-            </DrawingImage.Drawing>
-        </DrawingImage>
+        <!-- Toolbar icons: the original CubicExplorer icon set (see Resources/Toolbar/NOTICE.txt).
+             Component-qualified URIs so they also resolve when the smoke-test host loads this assembly. -->
+        <BitmapImage x:Key="IconBack" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/leftarrow.png" />
+        <BitmapImage x:Key="IconForward" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/rightarrow.png" />
+        <BitmapImage x:Key="IconUp" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/folder_up.png" />
+        <BitmapImage x:Key="IconRefresh" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/refresh.png" />
+        <BitmapImage x:Key="IconTabAdd" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/tab-add.png" />
+        <BitmapImage x:Key="IconTabClose" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/tab-close.png" />
+        <BitmapImage x:Key="IconQuickview" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/image.png" />
+        <BitmapImage x:Key="IconSearchLarge" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/find.png" />
+        <BitmapImage x:Key="IconViewList" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/iconstyle_list.png" />
+        <BitmapImage x:Key="IconViewDetails" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/iconstyle_report.png" />
+        <BitmapImage x:Key="IconViewTiles" UriSource="/CubicAIExplorer;component/Resources/Toolbar/24/iconstyle_tiles.png" />
+        <BitmapImage x:Key="IconCut" UriSource="/CubicAIExplorer;component/Resources/Toolbar/16/cut.png" />
+        <BitmapImage x:Key="IconCopy" UriSource="/CubicAIExplorer;component/Resources/Toolbar/16/copy.png" />
+        <BitmapImage x:Key="IconPaste" UriSource="/CubicAIExplorer;component/Resources/Toolbar/16/paste.png" />
+        <BitmapImage x:Key="IconDelete" UriSource="/CubicAIExplorer;component/Resources/Toolbar/16/delete.png" />
+        <BitmapImage x:Key="IconUndo" UriSource="/CubicAIExplorer;component/Resources/Toolbar/16/undo.png" />
+        <BitmapImage x:Key="IconRedo" UriSource="/CubicAIExplorer;component/Resources/Toolbar/16/redo.png" />
+        <BitmapImage x:Key="IconNewFolder" UriSource="/CubicAIExplorer;component/Resources/Toolbar/16/new-folder.png" />
+        <BitmapImage x:Key="IconGo" UriSource="/CubicAIExplorer;component/Resources/Toolbar/16/go-next.png" />
+        <BitmapImage x:Key="IconSearch" UriSource="/CubicAIExplorer;component/Resources/Toolbar/16/find.png" />
+
+        <SolidColorBrush x:Key="AddressBarBorderBrush" Color="#8CADD5" />
+        <SolidColorBrush x:Key="ToolbarHotBrush" Color="#FDEEB3" />
+        <SolidColorBrush x:Key="ToolbarHotBorderBrush" Color="#E5C365" />
+        <SolidColorBrush x:Key="ToolbarCheckedBrush" Color="#FBDB8C" />
+        <SolidColorBrush x:Key="ToolbarCheckedBorderBrush" Color="#C29B29" />
+
+        <!-- Flat toolbar button: no chrome until hovered, warm highlight like the original skin -->
+        <Style x:Key="ToolbarButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="2" />
+            <Setter Property="Margin" Value="0,0,1,0" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="2" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                            <ContentPresenter x:Name="Content" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource ToolbarHotBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource ToolbarHotBorderBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource ToolbarCheckedBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource ToolbarCheckedBorderBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Content" Property="Opacity" Value="0.35" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ToolbarSeparatorStyle" TargetType="Border">
+            <Setter Property="Width" Value="1" />
+            <Setter Property="Margin" Value="3,3,3,3" />
+            <Setter Property="Background" Value="#A3B8D4" />
+        </Style>
+
+        <!-- Dotted drag-handle look at the start of each toolbar (decorative; toolbars are fixed) -->
+        <Style x:Key="ToolbarGripStyle" TargetType="Border">
+            <Setter Property="Width" Value="3" />
+            <Setter Property="Margin" Value="2,3,3,3" />
+            <Setter Property="Background">
+                <Setter.Value>
+                    <DrawingBrush TileMode="Tile" Viewport="0,0,3,4" ViewportUnits="Absolute">
+                        <DrawingBrush.Drawing>
+                            <DrawingGroup>
+                                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H3 V4 H0 Z" />
+                                <GeometryDrawing Brush="#8FA8C8" Geometry="M0,0 H2 V2 H0 Z" />
+                            </DrawingGroup>
+                        </DrawingBrush.Drawing>
+                    </DrawingBrush>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Remaining vector icons (no counterpart in the original set) -->
         <DrawingImage x:Key="IconFolder">
             <DrawingImage.Drawing>
                 <DrawingGroup>
