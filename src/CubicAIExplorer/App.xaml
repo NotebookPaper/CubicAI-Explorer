@@ -471,16 +471,17 @@
 
         <!-- Details view: Name column cell template -->
         <DataTemplate x:Key="DetailsNameCellTemplate">
-            <StackPanel Orientation="Horizontal">
+            <!-- Pulled left into the cell's built-in 6px margin: the original starts the icon 4px in -->
+            <StackPanel Orientation="Horizontal" Margin="-3,0,0,0">
                 <Image Source="{Binding ., Converter={StaticResource ShellIconConverter}}"
-                       Width="16" Height="16" Margin="0,0,6,0" />
-                <TextBlock x:Name="FileNameTextBlock" Text="{Binding Name}" />
+                       Width="16" Height="16" Margin="0,0,4,0" />
+                <TextBlock x:Name="FileNameTextBlock" Text="{Binding Name}" VerticalAlignment="Center" />
             </StackPanel>
         </DataTemplate>
 
         <!-- Details view: right-aligned size, as in the original -->
         <DataTemplate x:Key="DetailsSizeCellTemplate">
-            <TextBlock Text="{Binding DisplaySize}" TextAlignment="Right" Margin="0,0,6,0" />
+            <TextBlock Text="{Binding DisplaySize}" TextAlignment="Right" Margin="0,0,2,0" />
         </DataTemplate>
 
         <!-- List view: compact single-line items -->

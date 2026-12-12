@@ -32,6 +32,60 @@
             </Setter>
         </Style>
 
+        <!-- Details column headers as the Chrome skin paints them (skncHeader): flat #F2F7FD with
+             #E0E0E0 rules, left-aligned captions, the toolbar's white lift on hover -->
+        <Style TargetType="GridViewColumnHeader">
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="#F2F7FD" />
+            <Setter Property="BorderBrush" Value="#E0E0E0" />
+            <Setter Property="Padding" Value="7,0,7,0" />
+            <Setter Property="MinHeight" Value="23" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GridViewColumnHeader">
+                        <Grid SnapsToDevicePixels="True">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="0,1,1,1"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                  RecognizesAccessKey="True" />
+                            </Border>
+                            <!-- Resize grip straddling the right edge; the Canvas keeps it from being clipped -->
+                            <Canvas>
+                                <Thumb x:Name="PART_HeaderGripper" Canvas.Right="-4" Width="8" Cursor="SizeWE"
+                                       Height="{Binding ActualHeight, RelativeSource={RelativeSource TemplatedParent}}">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border Background="Transparent" />
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Canvas>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource ToolbarHotBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource ToolbarPushedBrush}" />
+                            </Trigger>
+                            <!-- The filler header after the last column -->
+                            <Trigger Property="Role" Value="Padding">
+                                <Setter TargetName="PART_HeaderGripper" Property="Visibility" Value="Collapsed" />
+                                <Setter TargetName="Bd" Property="BorderThickness" Value="0,1,0,1" />
+                            </Trigger>
+                            <Trigger Property="Role" Value="Floating">
+                                <Setter Property="Opacity" Value="0.7" />
+                                <Setter TargetName="PART_HeaderGripper" Property="Visibility" Value="Collapsed" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <ContextMenu x:Key="BookmarkTreeContextMenu">
             <MenuItem Header="Open"
                       FontWeight="Bold"
@@ -1707,6 +1761,9 @@
                     <ListView.ItemContainerStyle>
                         <Style TargetType="ListViewItem">
                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <!-- 17px rows, as in the original -->
+                            <Setter Property="BorderThickness" Value="0" />
+                            <Setter Property="Padding" Value="1,0,1,1" />
                         </Style>
                     </ListView.ItemContainerStyle>
                     <ListView.GroupStyle>
@@ -1879,6 +1936,9 @@
                         <ListView.ItemContainerStyle>
                             <Style TargetType="ListViewItem">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <!-- 17px rows, as in the original -->
+                                <Setter Property="BorderThickness" Value="0" />
+                                <Setter Property="Padding" Value="1,0,1,1" />
                             </Style>
                         </ListView.ItemContainerStyle>
                         <ListView.GroupStyle>
