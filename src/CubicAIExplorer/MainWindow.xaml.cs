@@ -75,9 +75,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        var infoVersion = System.Reflection.Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        Title = $"CubicAI Explorer v{infoVersion ?? "0.0.0"}";
+        Title = AppTitle;
         _bookmarkHoverExpandTimer = new System.Windows.Threading.DispatcherTimer
         {
             Interval = TimeSpan.FromMilliseconds(650)
@@ -2161,12 +2159,25 @@ public partial class MainWindow : Window
         }
     }
 
+    private const string AppTitle = "CubicAI Explorer";
+
+    private static string AppVersion
+        => System.Reflection.Assembly.GetExecutingAssembly()
+            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
+
+    // "<current folder path> - CubicAI Explorer", like the original's PathInTitle default.
+    private void UpdateWindowTitle()
+    {
+        var path = _boundViewModel?.CurrentPanePath;
+        Title = string.IsNullOrWhiteSpace(path) ? AppTitle : $"{path} - {AppTitle}";
+    }
+
     private void OnAboutClick(object sender, RoutedEventArgs e)
     {
         MessageBox.Show(
-            "CubicAI Explorer v0.1.0\n\n" +
+            $"CubicAI Explorer v{AppVersion}\n\n" +
             "A modern Windows file manager\n" +
-            "inspired by CubicExplorer.\n\n" +
+            "inspired by CubicExplorer by Marko Savolainen.\n\n" +
             "Built with the assistance of Claude AI.",
             "About CubicAI Explorer",
             MessageBoxButton.OK,
@@ -2223,6 +2234,7 @@ public partial class MainWindow : Window
             ApplyDetailsLayoutToBothPanes();
             UpdatePaneHighlight();
             UpdateSidebarLayout();
+            UpdateWindowTitle();
             QueueTabStripUpdate(scrollActiveIntoView: true);
             QueueFilePaneVisibilityCheck();
         }
@@ -2336,6 +2348,10 @@ public partial class MainWindow : Window
         else if (e.PropertyName == nameof(MainViewModel.PreviewWidth))
         {
             UpdatePreviewPanelWidth();
+        }
+        else if (e.PropertyName == nameof(MainViewModel.CurrentPanePath))
+        {
+            UpdateWindowTitle();
         }
 
         if (e.PropertyName == nameof(MainViewModel.IsRightPaneActive)

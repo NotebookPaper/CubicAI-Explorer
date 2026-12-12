@@ -41,7 +41,7 @@ Menus, shortcuts and the status bar were also organised differently, so muscle m
 | 12 | Filters panel | Panel listing the extensions in the current folder with counts and checkboxes, plus `Show Folders` / `Show All Files`, a text filter box, strict/exclude toggles, clear | A permanent "Filter:" strip above the file list with match-mode combo, history combo, "Clear on Nav" checkbox, Save button | TODO |
 | 13 | Startup defaults | Bookmarks bar hidden; Recent and Saved Searches do not exist; address bar in text mode; sidebar about 215–240px | Bookmarks bar, Recent and Saved Searches all shown by default; 250px sidebar | FIXED (existing settings files are migrated once; address bar mode is left as the user had it) |
 | 14 | Fonts and spacing | System UI font (Segoe UI 9pt on Vista+), 17–18px rows | Tahoma 12 everywhere, bold gradient headers | FIXED by #5 (the old Tahoma window style never applied to the derived window class, so the system UI font was already in use; bold gradient headers are gone) |
-| 15 | Window title | `<folder> - CubicExplorer` (PathInTitle) | Fixed `CubicAI Explorer` | TODO |
+| 15 | Window title | `<folder> - CubicExplorer` (PathInTitle) | Fixed `CubicAI Explorer` | FIXED |
 | 16 | Quickview panel | Docked panel in the left tab group (also a Quickview tab type) | Preview column on the far right of the file area | TODO |
 | 17 | Folder tree behaviour | Auto-expand on browse, auto-collapse other branches, centre on browse | Expands and scrolls to the current folder; no auto-collapse | TODO |
 | 18 | Dockable/floating panels, toolbar customizer, skins, languages, text editor tab, plugins | Present | Absent | WONTFIX (out of scope for a look-and-feel pass) |
@@ -59,6 +59,7 @@ Everything marked FIXED compiles with 0 warnings / 0 errors, but please eyeball 
 - **Shortcuts (#9)**: Ctrl+1 / Ctrl+2 / Ctrl+5 toggle Folders / Bookmarks / Stack, Ctrl+3 toggles Quickview, Ctrl+F opens File Search, Ctrl+Tab and Ctrl+Shift+Tab cycle tabs, Ctrl+Shift+N creates a file, Alt+Left / Alt+Right and the mouse back/forward buttons walk history, Ctrl+Insert / Shift+Insert copy / paste, F11 toggles fullscreen and restores the previous window state (check the taskbar is covered and that leaving fullscreen from a previously maximized window returns to maximized).
 - **Menus (#8)**: File / Edit / View / Bookmarks / Sessions / Tools / Help in the original order with 16px icons; View → View Style shows the current style checked; View → Panels and View → Toolbars toggles work; the Bookmarks menu lists the bookmark tree (categories as submenus with Open All in Tabs) and clicking an entry opens it; Sessions is a top-level menu and its Load/Delete/Startup submenus still populate; Quickview and Dual Pane show a check mark when on.
 - **Startup defaults (#13)**: with an existing `settings.json` from an older build, the first start shows Bookmarks + Stack tabs over Folders, no bookmarks toolbar, no Recent/Searches tabs; turning any of them back on from the View menu survives a restart (the migration must run only once).
+- **Title (#15)**: the title bar reads `<current folder path> - CubicAI Explorer` and follows navigation and tab switches; Help → About shows the real build version.
 _(filled in as items are fixed)_
 
 ## Notes for whoever resumes this
