@@ -72,6 +72,8 @@ src/CubicAIExplorer/
   Converters/
     FileSizeConverter.cs     # Bytes to human-readable
     ShellIconConverter.cs    # Real shell icons via SHGetFileInfo
+    TreeLineConverter.cs     # Last-sibling test for classic tree connector lines
+  Resources/Toolbar/         # Original CubicExplorer toolbar icons (16px and 24px PNGs)
 ```
 
 ## Architecture & Patterns
@@ -141,9 +143,27 @@ The app has a working UI with:
 - Dual-pane mode with right-pane autocomplete
 - Preview panel with async loading, folder preview, and file metadata fallback
 
+## UI Layout (mirrors the original CubicExplorer)
+
+The main window is deliberately shaped like the original's default layout. Keep it that way; see
+`docs/fidelity-review.md` for the gap list, what was fixed, and what still needs a Windows check.
+
+- Menu bar: File / Edit / View / Bookmarks / Sessions / Tools / Help, original item order, 16px icons
+- Top toolbars: Navigation (24px icons) + View style buttons; flat `ToolbarButtonStyle` buttons, no WPF `ToolBar`
+- Tab strip across the window; add-tab button follows the last tab
+- Left column: tabbed panel group (Bookmarks, Quickview, Filters, Stack, plus opt-in Recent / Searches; tabs
+  along the bottom, caption on top) above the Folders panel with the drive bar. Panels are toggled by
+  `Is*Visible` flags on `MainViewModel`; the flag-to-tab table is `SidePanels` in `MainWindow.xaml.cs`
+- Page (right of the splitter): Edit toolbar + address bar (text mode by default), then the file list
+- Status bar: `x/y Selected`, `selected size / folder size`, focused item info on the right
+- Shortcuts follow the original: Ctrl+1..5 toggle Folders / Bookmarks / Quickview / Filters / Stack,
+  Ctrl+F File Search, Ctrl+Tab tab switching, F11 fullscreen
+- Toolbar icons are the original CubicExplorer PNGs in `Resources/Toolbar/` (MPL 1.1, see the NOTICE there)
+- Palette is defined once at the top of `App.xaml` (flat `#DFEAF8` chrome, white borderless panels)
+
 ## Reference Material
 
-- Original Delphi source: `cubicexplorer-src/` (read-only reference, do not modify)
+- Original Delphi source: `cubicexplorer-src/` (read-only reference, do not modify); a copy also lives outside the repo in `../original/` together with the original's shipped `layout.xml` / `settings.xml` and screenshots
 - Security analysis of original: see `.claude/projects/` memory files
 - Original was Delphi 2006, ~205 .pas files
 
