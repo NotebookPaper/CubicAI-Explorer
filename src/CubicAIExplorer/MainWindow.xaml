@@ -863,7 +863,7 @@
                                         </Storyboard>
                                     </TreeView.Resources>
                                     <TreeView.ItemContainerStyle>
-                                        <Style TargetType="TreeViewItem">
+                                        <Style TargetType="TreeViewItem" BasedOn="{StaticResource ClassicTreeViewItemStyle}">
                                             <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
                                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                                             <Setter Property="ContextMenu" Value="{StaticResource BookmarkTreeContextMenu}" />
@@ -1304,7 +1304,7 @@
                                 <StaticResource ResourceKey="FolderTreeContextMenu" />
                             </TreeView.ContextMenu>
                             <TreeView.ItemContainerStyle>
-                                <Style TargetType="TreeViewItem">
+                                <Style TargetType="TreeViewItem" BasedOn="{StaticResource ClassicTreeViewItemStyle}">
                                     <Style.Resources>
                                         <!-- Sharp vibrant blue for selection (both active and inactive) -->
                                         <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#0078D7" />
