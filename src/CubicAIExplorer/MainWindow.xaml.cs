@@ -1064,7 +1064,33 @@ public partial class MainWindow : Window
     private void FileList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         ViewModel.ActivateLeftPane();
-        OpenSelectedInPane(ViewModel.ActiveTab?.FileList);
+        HandleFileListDoubleClick(ViewModel.ActiveTab?.FileList, e);
+    }
+
+    // Double-click opens the item under the pointer. On empty space it goes up one
+    // folder (the original's FolderUpOnDblClick); on a column header, scroll bar or
+    // group header it does nothing, so resizing a column never opens the selection.
+    private void HandleFileListDoubleClick(FileListViewModel? fileList, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left)
+            return;
+
+        var source = e.OriginalSource as DependencyObject;
+        if (FindVisualParent<ListViewItem>(source) != null)
+        {
+            OpenSelectedInPane(fileList);
+            return;
+        }
+
+        if (FindVisualParent<GridViewColumnHeader>(source) != null
+            || FindVisualParent<ScrollBar>(source) != null
+            || FindVisualParent<GroupItem>(source) != null)
+        {
+            return;
+        }
+
+        if (fileList is { IsShowingSearchResults: false })
+            ViewModel.NavigateUpCommand.Execute(null);
     }
 
     private void FileList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -1124,8 +1150,8 @@ public partial class MainWindow : Window
         {
             "Name" => FileListSortMode.Name,
             "Size" => FileListSortMode.Size,
-            "Type" => FileListSortMode.Type,
-            "Date Modified" => FileListSortMode.DateModified,
+            "Item type" => FileListSortMode.Type,
+            "Date modified" => FileListSortMode.DateModified,
             "Company" => FileListSortMode.Company,
             "Version" => FileListSortMode.Version,
             "Dimensions" => FileListSortMode.Dimensions,
@@ -2832,10 +2858,10 @@ public partial class MainWindow : Window
             case "Size":
                 sortMode = FileListSortMode.Size;
                 return true;
-            case "Type":
+            case "Item type":
                 sortMode = FileListSortMode.Type;
                 return true;
-            case "Date Modified":
+            case "Date modified":
                 sortMode = FileListSortMode.DateModified;
                 return true;
             case "Company":
@@ -2884,21 +2910,23 @@ public partial class MainWindow : Window
             {
                 Header = "Size",
                 Width = setting.Width,
-                DisplayMemberBinding = new System.Windows.Data.Binding("DisplaySize")
+                CellTemplate = FindApplicationResource<DataTemplate>("DetailsSizeCellTemplate")
             },
             DetailsColumnId.Type => new GridViewColumn
             {
-                Header = "Type",
+                Header = "Item type",
                 Width = setting.Width,
                 DisplayMemberBinding = new System.Windows.Data.Binding("TypeDescription")
             },
             DetailsColumnId.DateModified => new GridViewColumn
             {
-                Header = "Date Modified",
+                Header = "Date modified",
                 Width = setting.Width,
                 DisplayMemberBinding = new System.Windows.Data.Binding("DateModified")
                 {
-                    StringFormat = "{0:yyyy-MM-dd HH:mm}"
+                    // Short date + time in the user's regional format, like the shell column.
+                    StringFormat = "{0:g}",
+                    ConverterCulture = System.Globalization.CultureInfo.CurrentCulture
                 }
             },
             DetailsColumnId.Company => new GridViewColumn
@@ -3043,8 +3071,8 @@ public partial class MainWindow : Window
         {
             "Name" => SetColumnId(DetailsColumnId.Name, out columnId),
             "Size" => SetColumnId(DetailsColumnId.Size, out columnId),
-            "Type" => SetColumnId(DetailsColumnId.Type, out columnId),
-            "Date Modified" => SetColumnId(DetailsColumnId.DateModified, out columnId),
+            "Item type" => SetColumnId(DetailsColumnId.Type, out columnId),
+            "Date modified" => SetColumnId(DetailsColumnId.DateModified, out columnId),
             "Company" => SetColumnId(DetailsColumnId.Company, out columnId),
             "Version" => SetColumnId(DetailsColumnId.Version, out columnId),
             "Dimensions" => SetColumnId(DetailsColumnId.Dimensions, out columnId),
@@ -3322,7 +3350,7 @@ public partial class MainWindow : Window
     private void RightPane_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         ViewModel.ActivateRightPane();
-        OpenSelectedInPane(ViewModel.RightPaneTab?.FileList);
+        HandleFileListDoubleClick(ViewModel.RightPaneTab?.FileList, e);
     }
 
     private static void OpenSelectedInPane(FileListViewModel? fileList)

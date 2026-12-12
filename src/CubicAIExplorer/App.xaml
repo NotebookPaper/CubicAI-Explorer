@@ -297,6 +297,11 @@
             </StackPanel>
         </DataTemplate>
 
+        <!-- Details view: right-aligned size, as in the original -->
+        <DataTemplate x:Key="DetailsSizeCellTemplate">
+            <TextBlock Text="{Binding DisplaySize}" TextAlignment="Right" Margin="0,0,6,0" />
+        </DataTemplate>
+
         <!-- List view: compact single-line items -->
         <DataTemplate x:Key="ListViewItemTemplate">
             <StackPanel Orientation="Horizontal" Margin="2,1">

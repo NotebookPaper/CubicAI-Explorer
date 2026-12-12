@@ -1575,6 +1575,11 @@
                                 <MenuItem x:Name="PropertiesMenuItem" Header="Properties" Command="{Binding ShowPropertiesCommand}" />
                             </ContextMenu>
                     </ListView.ContextMenu>
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
                     <ListView.GroupStyle>
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
@@ -1600,11 +1605,11 @@
                                 <GridViewColumn Header="Name" Width="350"
                                                 CellTemplate="{StaticResource DetailsNameCellTemplate}" />
                                 <GridViewColumn Header="Size" Width="100"
-                                                DisplayMemberBinding="{Binding DisplaySize}" />
-                                <GridViewColumn Header="Type" Width="120"
+                                                CellTemplate="{StaticResource DetailsSizeCellTemplate}" />
+                                <GridViewColumn Header="Item type" Width="120"
                                                 DisplayMemberBinding="{Binding TypeDescription}" />
-                                <GridViewColumn Header="Date Modified" Width="160"
-                                                DisplayMemberBinding="{Binding DateModified, StringFormat={}{0:yyyy-MM-dd HH:mm}}" />
+                                <GridViewColumn Header="Date modified" Width="160"
+                                                DisplayMemberBinding="{Binding DateModified, StringFormat={}{0:g}}" />
                             </GridView>
                         </ListView.View>
                     </ListView>
@@ -1742,6 +1747,11 @@
                                     <MenuItem x:Name="RightPropertiesMenuItem" Header="Properties" Command="{Binding ShowPropertiesCommand}" />
                             </ContextMenu>
                         </ListView.ContextMenu>
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
                         <ListView.GroupStyle>
                             <GroupStyle>
                                 <GroupStyle.HeaderTemplate>
@@ -1767,11 +1777,11 @@
                                     <GridViewColumn Header="Name" Width="250"
                                                     CellTemplate="{StaticResource DetailsNameCellTemplate}" />
                                     <GridViewColumn Header="Size" Width="80"
-                                                    DisplayMemberBinding="{Binding DisplaySize}" />
-                                    <GridViewColumn Header="Type" Width="100"
+                                                    CellTemplate="{StaticResource DetailsSizeCellTemplate}" />
+                                    <GridViewColumn Header="Item type" Width="100"
                                                     DisplayMemberBinding="{Binding TypeDescription}" />
-                                    <GridViewColumn Header="Date Modified" Width="140"
-                                                    DisplayMemberBinding="{Binding DateModified, StringFormat={}{0:yyyy-MM-dd HH:mm}}" />
+                                    <GridViewColumn Header="Date modified" Width="140"
+                                                    DisplayMemberBinding="{Binding DateModified, StringFormat={}{0:g}}" />
                                 </GridView>
                             </ListView.View>
                         </ListView>
