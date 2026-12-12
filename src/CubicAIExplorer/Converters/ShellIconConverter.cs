@@ -20,7 +20,9 @@ public sealed class ShellIconConverter : IValueConverter, IMultiValueConverter
         {
             return value switch
             {
-                FileSystemItem item => IconService.GetIcon(item.FullPath, item.ItemType),
+                // ConverterParameter=Large asks for the 32px shell icon (Tiles view).
+                FileSystemItem item => IconService.GetIcon(item.FullPath, item.ItemType,
+                    smallIcon: parameter as string != "Large"),
                 FolderTreeNodeViewModel node => IconService.GetIcon(node.FullPath, GetTreeNodeType(node.FullPath)),
                 BookmarkItem bookmark => GetBookmarkIcon(bookmark),
                 string path => IconService.GetIcon(path, Directory.Exists(path) ? FileSystemItemType.Directory : FileSystemItemType.File),

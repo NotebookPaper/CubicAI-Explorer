@@ -57,6 +57,8 @@
 
         <Style TargetType="Menu">
             <Setter Property="Background" Value="{StaticResource ClassicMenuBrush}" />
+            <!-- The original's menu row is 25px -->
+            <Setter Property="Padding" Value="4,3,4,3" />
         </Style>
 
         <Style TargetType="StatusBar">
@@ -493,19 +495,23 @@
             </StackPanel>
         </DataTemplate>
 
-        <!-- Tile view: icon + name + type side by side -->
+        <!-- Tile view, laid out like the original: 218x58 tiles, a 48px icon box, then name / size / type
+             in the list font. The icon is the shell's 32px one, shown unscaled. -->
         <DataTemplate x:Key="TileViewItemTemplate">
-            <StackPanel Orientation="Horizontal" Margin="4,3" Width="220">
-                <Image Source="{Binding ., Converter={StaticResource ShellIconConverter}}"
-                       Width="32" Height="32" Margin="0,0,6,0"
-                       RenderOptions.BitmapScalingMode="HighQuality" />
+            <StackPanel Orientation="Horizontal" Margin="6,0,0,0" Width="210" Height="57">
+                <Image Source="{Binding ., Converter={StaticResource ShellIconConverter}, ConverterParameter=Large}"
+                       Width="32" Height="32" Margin="8,0,16,0" VerticalAlignment="Center" />
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"
-                               FontWeight="SemiBold" MaxWidth="170" />
-                    <TextBlock Text="{Binding TypeDescription}" Foreground="Gray"
-                               FontSize="10" />
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" MaxWidth="154" />
+                    <TextBlock x:Name="SizeLine" Text="{Binding DisplaySize}" />
+                    <TextBlock Text="{Binding TypeDescription}" TextTrimming="CharacterEllipsis" MaxWidth="154" />
                 </StackPanel>
             </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding DisplaySize}" Value="">
+                    <Setter TargetName="SizeLine" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
 
         <!-- WrapPanel for tile/list non-details views -->

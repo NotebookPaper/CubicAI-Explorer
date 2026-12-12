@@ -457,7 +457,8 @@
                 <Button Style="{StaticResource ToolbarButtonStyle}" Command="{Binding SearchInFolderCommand}" ToolTip="File Search">
                     <Image Source="{StaticResource IconSearchLarge}" Width="24" Height="24" />
                 </Button>
-                <Border Width="8" />
+                <!-- The View toolbar docks at x=288 in the shipped layout.xml -->
+                <Border Width="16" />
                 <Border Style="{StaticResource ToolbarGripStyle}" />
                 <Button Click="ViewMode_List_Click" ToolTip="List">
                     <Button.Style>
