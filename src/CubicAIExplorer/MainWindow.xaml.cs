@@ -295,6 +295,15 @@ public partial class MainWindow : Window
     private void AddressBar_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_suppressAutoComplete) return;
+
+        // Suggestions are for typing only. In text mode the box also shows the current
+        // folder, so every navigation changes its text; that must not pop the list open.
+        if (!AddressBar.IsKeyboardFocused || AddressBar.Text == ViewModel.CurrentPanePath)
+        {
+            AddressAutoCompletePopup.IsOpen = false;
+            return;
+        }
+
         ViewModel.UpdateAddressSuggestions();
         AddressAutoCompletePopup.IsOpen = ViewModel.IsAddressSuggestionsOpen;
         if (AddressAutoCompletePopup.IsOpen && AutoCompleteList.Items.Count > 0)
@@ -324,6 +333,10 @@ public partial class MainWindow : Window
     private void AddressBar_LostFocus(object sender, RoutedEventArgs e)
     {
         if (AddressAutoCompletePopup.IsMouseOver) return;
+
+        // Switching to another application is not leaving the box: focus comes back
+        // to it with the window, and the half-typed path should still be there.
+        if (e is KeyboardFocusChangedEventArgs { NewFocus: null }) return;
 
         // Leaving the box abandons whatever was typed. Focus is never pulled back:
         // text mode used to re-focus the address bar on every focus change, which
