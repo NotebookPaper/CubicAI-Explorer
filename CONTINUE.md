@@ -32,6 +32,11 @@ Continue in `C:\dev\CubicAI_rewrite` on `CubicAIExplorer.sln`.
 
 ## Latest Completed
 
+- **Branch `fable-fidelity`: original-CubicExplorer look and layout** (not merged, not yet run on Windows)
+  - Reshapes the main window to the original's default layout; the gap list, what was fixed and the Windows checklist are in `docs/fidelity-review.md`.
+  - Pass 2 was a code review of the whole branch: fixed the address-bar suggestion popup opening on every navigation in text mode, a half-typed path being lost on Alt+Tab, the new-bookmark reveal failing behind another panel tab, and stale tree connector lines. Findings that need WPF to confirm are listed in the same document.
+  - Built on Linux only (`dotnet build CubicAIExplorer.sln -p:EnableWindowsTargeting=true`, 0 warnings). Before merging: run the smoke tests and walk the "Needs a Windows test" list.
+
 - **Spec 023: Code Review Fixes v2** (New in this session)
   - Fixed advanced-search hidden/system inclusion semantics, the saved-search replay navigation race, and folder-tree sync overlap/path-prefix bugs.
   - Hardened single-instance IPC payload handling, zip extraction directory checks, bookmark-properties path sanitization, shell-context-menu static state, and external-tool argument quoting.

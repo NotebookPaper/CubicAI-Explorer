@@ -67,9 +67,37 @@ Everything marked FIXED compiles with 0 warnings / 0 errors, but please eyeball 
 - **Filters panel (#12)**: the Filters tab lists `Show Folders (n)`, `Show All Files (n)` and one checkbox per extension with counts; ticking extensions narrows the list and bolds the row; Show All Files clears the ticks; the text box filters by name as before; the broom button clears everything; filters reset when changing folder; Ctrl+4 shows/hides the panel and focuses the text box; the status bar shows 'Filtered' while a filter is active; there is no longer a Filter strip above the file list.
 - **Quickview (#16)**: the toolbar Quickview button, Ctrl+3, F7 and View → Panels → Quickview add a Quickview tab to the left panel group and select it; image / text / markdown previews render inside the narrower panel; closing it from the caption X or the same shortcuts removes the tab.
 - **Address bar (#17a)**: starts in text mode showing the full path with folder icon; typing + Enter navigates and focus moves to the file list; Esc restores the path; clicking elsewhere leaves the box without focus jumping back; the breadcrumb button switches to breadcrumbs and the text button switches back, and the choice survives a restart; in breadcrumb mode clicking the empty part or Alt+D gives a temporary text box that reverts on Enter/Esc/focus loss; the Go button navigates to what was typed.
-- **Trees (#17b)**: both trees draw dotted connector lines and +/- boxes; expanding/collapsing by clicking the box works; selection highlight covers icon + text; lazy-loaded folders still expand; bookmark drag-and-drop before/into/after markers still line up. Known limitation: a connector line is not redrawn when a new last sibling is added until the branch is collapsed and re-expanded.
+- **Trees (#17b)**: both trees draw dotted connector lines and +/- boxes; expanding/collapsing by clicking the box works; selection highlight covers icon + text; lazy-loaded folders still expand; bookmark drag-and-drop before/into/after markers still line up. Known limitation: a connector line is not redrawn after a pure reorder until the branch is collapsed and re-expanded (adding and removing siblings is handled, see pass 2).
 - **Panel toolbars (#17c)**: Stack and Searches panels have icon toolbars with tooltips; drive buttons and the bookmarks toolbar (View → Toolbars → Bookmarks) are flat with the warm hover; dragging a bookmark along the bookmarks toolbar still shows the insertion mark.
-_(filled in as items are fixed)_
+- **Pass 2 fixes (code review)**: navigate through several folders by double-clicking in text mode — the address suggestion list must never open by itself, and the first click after a navigation must land where it was aimed; typing in the box still offers suggestions; type half a path, Alt+Tab away and back — the text is still there and the box still has focus; clicking elsewhere in the window still resets it to the current folder. Add a bookmark with Ctrl+B while the Stack or Filters tab is in front — the Bookmarks tab comes forward and the new bookmark is selected. Add a bookmark / create a folder so it becomes the last sibling — the previous last item's connector line now continues down to it; delete the last sibling — the new last item's line stops at it.
+- **Smoke tests**: `./scripts/run-tier1-smoke-tests.ps1` has not been run since the layout change (it needs WPF). The interaction tests drive the real bookmark tree and tab strip, both of which were re-templated, so run it before merging.
+
+## Code review (pass 2)
+
+Every commit in `master..fable-fidelity` was read against the current tree. Fixed:
+
+| Finding | Fix |
+|---------|-----|
+| With the address bar in text mode (now the default) every navigation changed the box text, which re-ran the suggestion lookup and opened the popup using the previous lookup's `IsAddressSuggestionsOpen`. The popup is `StaysOpen=False`, so it would also swallow the next click. On `master` the same code ran against a collapsed, zero-width box, so it was not visible there. | `AddressBar_TextChanged` only looks up suggestions while the box has keyboard focus and holds something other than the current path. |
+| Leaving the application (Alt+Tab) counted as leaving the address box and threw away a half-typed path. | `AddressBar_LostFocus` ignores focus changes with no new focus target. |
+| "Scroll to the new bookmark" did nothing unless the Bookmarks tab happened to be in front: a `TabControl` only keeps the selected tab's content in the visual tree, so the tree had no item containers. | The request selects the Bookmarks tab first (when the panel is shown). |
+| Tree connector lines were computed once per item (the limitation noted under #17b). | The last-sibling trigger also binds the parent's `Items.Count`. Still not recomputed for a pure reorder (`Move`), which does not change the count. |
+
+Checked and left alone (behaviour matches the original source, or is unchanged from `master`):
+
+- Multi-select status text shows the *folder* total after `Total Size:` — that is what `CE_StatusBar.pas` does.
+- Mouse wheel up over the tab strip selects the *next* tab — same as `CE_SpTabBar.pas`.
+- The settings migration keys on the literal `"LayoutVersion"`; the serializer uses default (Pascal-case) names, so it runs once. Preferences and `SaveSettings` mutate the loaded settings object and keep the new `ShowFolders` / `ShowFilters` / `LayoutVersion` values.
+- Enter on a path that does not resolve: focus moves to the file list and the lost-focus handler resets the box, so no stale text is left behind.
+- Saved window layouts do not record Folders / Filters / Stack visibility (Stack was not recorded on `master` either).
+
+Could not confirm without running WPF — worth a look on Windows:
+
+- The bookmark item context menu binds its commands with `RelativeSource AncestorType=Window` from inside a `ContextMenu` (unchanged from `master`). If Open / Rename / Delete there do nothing, that binding is why.
+- Suggestions while typing appear one keystroke late: the popup is opened from `IsAddressSuggestionsOpen` at the moment of the keystroke, but the lookup that sets it finishes 100 ms later (unchanged from `master`).
+- The Recent-filters combo is bound two-way to `FilterText`; switching tabs swaps its item list and may write an empty filter into the newly active tab (unchanged from `master`, it only moved into the Filters panel).
+- Closing the window while fullscreen saves it as maximized, even if it was a normal window before F11.
+- The file list's XAML-declared date column formats with WPF's default `en-US` culture; it is replaced by the code-built column (which uses the regional format) as soon as the view model is bound, so it should never be seen.
 
 ## Notes for whoever resumes this
 
