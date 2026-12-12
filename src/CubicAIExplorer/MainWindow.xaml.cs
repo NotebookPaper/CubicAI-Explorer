@@ -3830,8 +3830,14 @@ public partial class MainWindow : Window
         FoldersPanel.Visibility = foldersVisible ? Visibility.Visible : Visibility.Collapsed;
         SidebarSplitter.Visibility = groupVisible && foldersVisible ? Visibility.Visible : Visibility.Collapsed;
 
-        SetSidebarRow(PanelGroupRow, groupVisible);
-        SetSidebarRow(FoldersRow, foldersVisible);
+        // A row coming back from hidden restarts the split at half and half; it must
+        // not come back as 1* next to a neighbour that a drag left at e.g. 300*.
+        var restored = SetSidebarRow(PanelGroupRow, groupVisible) | SetSidebarRow(FoldersRow, foldersVisible);
+        if (restored && groupVisible && foldersVisible)
+        {
+            PanelGroupRow.Height = new GridLength(1, GridUnitType.Star);
+            FoldersRow.Height = new GridLength(1, GridUnitType.Star);
+        }
 
         // With every panel closed the whole column (and its splitter) goes away.
         var anyVisible = groupVisible || foldersVisible;
@@ -3839,12 +3845,20 @@ public partial class MainWindow : Window
         MainVerticalSplitter.Visibility = anyVisible ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private static void SetSidebarRow(RowDefinition row, bool visible)
+    /// <summary>Returns true when the row was hidden and has just been given space again.</summary>
+    private static bool SetSidebarRow(RowDefinition row, bool visible)
     {
         if (!visible)
+        {
             row.Height = new GridLength(0, GridUnitType.Pixel);
-        else if (row.Height.Value < 0.0001)
-            row.Height = new GridLength(1, GridUnitType.Star);
+            return false;
+        }
+
+        if (row.Height.Value >= 0.0001)
+            return false;
+
+        row.Height = new GridLength(1, GridUnitType.Star);
+        return true;
     }
 
     private void SidebarSplitter_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
