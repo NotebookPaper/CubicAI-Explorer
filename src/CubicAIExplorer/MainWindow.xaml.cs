@@ -2341,6 +2341,10 @@ public partial class MainWindow : Window
 
     private void MainWindow_ScrollToSelectedBookmarkRequested(object? sender, BookmarkItem bookmark)
     {
+        // The tree only has containers while its panel tab is the one in front.
+        if (ViewModel.IsBookmarksVisible)
+            SidePanelTabs.SelectedItem = BookmarksPanelTab;
+
         int attempts = 0;
         void TryScroll()
         {
