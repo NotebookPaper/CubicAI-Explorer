@@ -730,7 +730,11 @@ public partial class MainWindow : Window
         if (e.OriginalSource is TreeViewItem item && item.DataContext is BookmarkItem bookmark)
         {
             ViewModel.SelectedBookmark = bookmark;
+            // A left click is acted on at mouse-up (BookmarkTree_PreviewMouseLeftButtonUp), where
+            // Alt+click and a drag-reorder can be told apart from a plain click. Navigating here
+            // as well would browse the current tab before Alt+click opens its new tab.
             if (!_suppressBookmarkNavigation
+                && Mouse.LeftButton != MouseButtonState.Pressed
                 && Mouse.RightButton != MouseButtonState.Pressed
                 && !string.IsNullOrWhiteSpace(bookmark.Path))
             {
@@ -2745,10 +2749,19 @@ public partial class MainWindow : Window
     private readonly System.Windows.Threading.DispatcherTimer _tabDragHoverTimer;
     private TabViewModel? _tabDragHoverTab;
 
+    // The tab under a file drag, or null when there is none or the files are already in its folder
+    // (dropping a file on its own tab would otherwise make a "name (2)" copy).
     private static TabViewModel? GetFileDropTab(DragEventArgs e)
-        => e.Data.GetDataPresent(DataFormats.FileDrop)
-            ? FindVisualParent<System.Windows.Controls.TabItem>(e.OriginalSource as DependencyObject)?.DataContext as TabViewModel
-            : null;
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } paths
+            || FindVisualParent<System.Windows.Controls.TabItem>(e.OriginalSource as DependencyObject)?.DataContext is not TabViewModel tab)
+            return null;
+
+        var folder = tab.CurrentPath?.TrimEnd('\\');
+        return Array.TrueForAll(paths, p => string.Equals(Path.GetDirectoryName(p)?.TrimEnd('\\'), folder, StringComparison.OrdinalIgnoreCase))
+            ? null
+            : tab;
+    }
 
     private void StopTabDragHover()
     {
