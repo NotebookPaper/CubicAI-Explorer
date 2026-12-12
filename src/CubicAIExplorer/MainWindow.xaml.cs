@@ -155,6 +155,14 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Ctrl+PgDn / Ctrl+PgUp: the original's second pair of tab-switching keys
+        if ((e.Key == Key.PageDown || e.Key == Key.PageUp) && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            SelectAdjacentTab(forward: e.Key == Key.PageDown);
+            e.Handled = true;
+            return;
+        }
+
         // F11: fullscreen
         if (e.Key == Key.F11 && Keyboard.Modifiers == ModifierKeys.None)
         {
@@ -163,9 +171,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Ctrl+L / Alt+D: switch to address bar edit mode
+        // Ctrl+L / Alt+D / F4: switch to address bar edit mode
         if ((e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.Control)
-            || (e.Key == Key.D && Keyboard.Modifiers == ModifierKeys.Alt))
+            || (e.Key == Key.F4 && Keyboard.Modifiers == ModifierKeys.None)
+            || ((e.Key == Key.D || e.SystemKey == Key.D) && Keyboard.Modifiers == ModifierKeys.Alt))
         {
             SwitchToEditMode();
             e.Handled = true;
@@ -740,6 +749,19 @@ public partial class MainWindow : Window
         _suppressFolderTreeNavigation = false;
     }
 
+    // Middle-click a folder in the tree: open it in a new tab, as the original does.
+    private void FolderTree_PreviewMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Middle) return;
+        var treeItem = FindVisualParent<TreeViewItem>(e.OriginalSource as DependencyObject);
+        if (treeItem?.DataContext is FolderTreeNodeViewModel { IsPlaceholder: false } node
+            && !string.IsNullOrWhiteSpace(node.FullPath))
+        {
+            ViewModel.OpenPathInNewTab(node.FullPath);
+            e.Handled = true;
+        }
+    }
+
     private void BookmarkBarButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: BookmarkItem bookmark })
@@ -920,6 +942,17 @@ public partial class MainWindow : Window
             }
 
             e.Handled = true;
+        }
+        else if (_bookmarkClickedItem is { TargetIsFile: false } clicked
+                 && !string.IsNullOrWhiteSpace(clicked.Path)
+                 && FindVisualParent<System.Windows.Controls.Primitives.ToggleButton>(e.OriginalSource as DependencyObject) == null)
+        {
+            // The original's SingleClickMode default: one click on a folder bookmark browses
+            // to it, Alt+click opens it in a new tab. File bookmarks still need a double-click.
+            if (Keyboard.Modifiers == ModifierKeys.None)
+                ViewModel.OpenBookmarkCommand.Execute(clicked);
+            else if (Keyboard.Modifiers == ModifierKeys.Alt)
+                ViewModel.OpenBookmarkInNewTabCommand.Execute(clicked);
         }
 
         CancelBookmarkMouseDrag();
@@ -1855,6 +1888,15 @@ public partial class MainWindow : Window
     {
         if (TryGetSelectedFolderTreePath(out var path))
             ViewModel.NavigateCurrentPaneToPath(path);
+    }
+
+    private void AddTab_Click(object sender, RoutedEventArgs e)
+        => ViewModel.NewTabCommand.Execute(null);
+
+    private void UndoTabClose_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.UndoCloseTabCommand.CanExecute(null))
+            ViewModel.UndoCloseTabCommand.Execute(null);
     }
 
     private void FolderTreeOpenInNewTab_Click(object sender, RoutedEventArgs e)

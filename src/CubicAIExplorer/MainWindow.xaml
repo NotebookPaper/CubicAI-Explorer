@@ -101,6 +101,7 @@
         <KeyBinding Key="T" Modifiers="Ctrl" Command="{Binding NewTabCommand}" />
         <KeyBinding Key="T" Modifiers="Ctrl+Shift" Command="{Binding UndoCloseTabCommand}" />
         <KeyBinding Key="W" Modifiers="Ctrl" Command="{Binding CloseTabCommand}" CommandParameter="{Binding ActiveTab}" />
+        <KeyBinding Key="F4" Modifiers="Ctrl" Command="{Binding CloseTabCommand}" CommandParameter="{Binding ActiveTab}" />
         <KeyBinding Key="L" Modifiers="Ctrl" Command="{Binding NavigateToAddressCommand}" />
         <KeyBinding Key="B" Modifiers="Ctrl" Command="{Binding AddBookmarkCommand}" />
         <KeyBinding Key="Z" Modifiers="Ctrl" Command="{Binding UndoCommand}" />
@@ -132,6 +133,7 @@
         <KeyBinding Key="F" Modifiers="Ctrl" Command="{Binding SearchInFolderCommand}" />
         <KeyBinding Key="F6" Command="{Binding ToggleDualPaneCommand}" />
         <KeyBinding Key="F7" Command="{Binding TogglePreviewCommand}" />
+        <KeyBinding Key="F8" Command="{Binding TogglePreviewCommand}" />
     </Window.InputBindings>
 
     <DockPanel>
@@ -504,10 +506,21 @@
                                 <DockPanel Margin="0,2,0,0">
                                     <DockPanel.ContextMenu>
                                 <ContextMenu>
+                                    <!-- Original TabPopupMenu order; Lock Tab / Tab Color are rewrite-only and go last -->
+                                    <MenuItem Header="Add Tab" Click="AddTab_Click" />
                                     <MenuItem Header="Duplicate Tab" Click="DuplicateTab_Click"
                                               Tag="{Binding}" />
-                                    <MenuItem Header="Undo Close Tab"
-                                              Command="{Binding DataContext.UndoCloseTabCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                    <Separator />
+                                    <MenuItem Header="Close Tab" Click="CloseTab_Click"
+                                              Tag="{Binding}" />
+                                    <MenuItem Header="Close Other Tabs" Click="CloseOtherTabs_Click"
+                                              Tag="{Binding}" />
+                                    <MenuItem Header="Close Tabs on Left" Click="CloseTabsToLeft_Click"
+                                              Tag="{Binding}" />
+                                    <MenuItem Header="Close Tabs on Right" Click="CloseTabsToRight_Click"
+                                              Tag="{Binding}" />
+                                    <Separator />
+                                    <MenuItem Header="Undo Tab Close" Click="UndoTabClose_Click" />
                                     <Separator />
                                     <MenuItem Header="Lock Tab"
                                               IsCheckable="True"
@@ -524,15 +537,6 @@
                                         <Separator />
                                         <MenuItem Header="Clear Color" Tag="" Click="SetTabColor_Click" />
                                     </MenuItem>
-                                    <Separator />
-                                    <MenuItem Header="Close Tab" Click="CloseTab_Click"
-                                              Tag="{Binding}" />
-                                    <MenuItem Header="Close Tabs to the Left" Click="CloseTabsToLeft_Click"
-                                              Tag="{Binding}" />
-                                    <MenuItem Header="Close Tabs to the Right" Click="CloseTabsToRight_Click"
-                                              Tag="{Binding}" />
-                                    <MenuItem Header="Close Other Tabs" Click="CloseOtherTabs_Click"
-                                              Tag="{Binding}" />
                                 </ContextMenu>
                                     </DockPanel.ContextMenu>
                                     <Button DockPanel.Dock="Right" Style="{StaticResource PanelCaptionButtonStyle}"
@@ -1292,6 +1296,7 @@
                                   AllowDrop="True"
                                   PreviewMouseLeftButtonDown="FolderTree_PreviewMouseLeftButtonDown"
                                   PreviewMouseRightButtonDown="FolderTree_PreviewMouseRightButtonDown"
+                                  PreviewMouseUp="FolderTree_PreviewMouseUp"
                                   MouseMove="FolderTree_MouseMove"
                                   DragOver="FolderTree_DragOver"
                                   Drop="FolderTree_Drop"
