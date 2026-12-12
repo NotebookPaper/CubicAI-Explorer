@@ -984,6 +984,51 @@
                             </TextBlock>
                             </Grid>
                         </TabItem>
+                        <!-- Quickview: the preview lives in the panel group, as in the original default layout -->
+                        <TabItem x:Name="QuickviewPanelTab" Header="Quickview"
+                                 Visibility="{Binding IsPreviewVisible, Converter={StaticResource BoolToVisibility}}">
+                            <Border x:Name="PreviewPanel" Style="{StaticResource ClassicPaneSurfaceStyle}"
+                                    Focusable="True" KeyboardNavigation.TabIndex="90">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewFileName}"
+                                               FontWeight="SemiBold" Padding="8,6,8,2"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewFileInfo}"
+                                               Foreground="Gray" Padding="8,0,8,4" FontSize="10" />
+                                    <Border DockPanel.Dock="Top" BorderBrush="{StaticResource ClassicPaneBorderBrush}"
+                                            BorderThickness="0,1,0,0" Margin="0,0,0,0" />
+                                    <!-- Image preview -->
+                                    <Image DockPanel.Dock="Top"
+                                           Source="{Binding PreviewImageSource}"
+                                           Stretch="Uniform" MaxHeight="400"
+                                           Margin="4" RenderOptions.BitmapScalingMode="HighQuality"
+                                           Visibility="{Binding HasPreviewImage, Converter={StaticResource BoolToVisibility}}" />
+                                    <!-- Rich Text preview (Markdown / Source) -->
+                                    <FlowDocumentScrollViewer Document="{Binding PreviewFlowDocument}"
+                                                              VerticalScrollBarVisibility="Auto"
+                                                              HorizontalScrollBarVisibility="Auto"
+                                                              BorderThickness="0" Background="Transparent"
+                                                              Padding="0"
+                                                              Visibility="{Binding HasPreviewRichText, Converter={StaticResource BoolToVisibility}}" />
+
+                                    <!-- Text preview -->
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Auto"
+                                                  Visibility="{Binding HasPreviewText, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBox Text="{Binding PreviewText, Mode=OneWay}"
+                                                 IsReadOnly="True" TextWrapping="Wrap"
+                                                 FontFamily="Consolas" FontSize="11"
+                                                 BorderThickness="0" Background="Transparent"
+                                                 Padding="8,4" />
+                                    </ScrollViewer>
+                                    <TextBlock Text="{Binding PreviewStatusText}"
+                                               Margin="8"
+                                               Foreground="#5A6F89"
+                                               TextWrapping="Wrap"
+                                               Visibility="{Binding HasPreviewStatus, Converter={StaticResource BoolToVisibility}}" />
+                                </DockPanel>
+                            </Border>
+                        </TabItem>
                         <TabItem x:Name="FiltersPanelTab" Header="Filters"
                                  Visibility="{Binding IsFiltersVisible, Converter={StaticResource BoolToVisibility}}">
                             <DockPanel>
@@ -1570,14 +1615,12 @@
                     </DockPanel>
                 </Border>
 
-                <!-- Main file area: Left pane | Splitter | Right pane | Splitter | Preview -->
+                <!-- Main file area: Left pane | Splitter | Right pane -->
                 <Grid Grid.Row="3">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition x:Name="DualPaneSplitterCol" Width="0" />
                         <ColumnDefinition x:Name="DualPaneCol" Width="0" />
-                        <ColumnDefinition x:Name="PreviewSplitterCol" Width="0" />
-                        <ColumnDefinition x:Name="PreviewCol" Width="0" />
                     </Grid.ColumnDefinitions>
 
                     <!-- Left Pane (main file list) -->
@@ -1836,55 +1879,6 @@
                         </ListView>
                     </Grid>
 
-                    <!-- Preview Splitter -->
-                    <Thumb x:Name="PreviewSplitterThumb"
-                           Grid.Column="3" Width="5" Cursor="SizeWE"
-                           Style="{StaticResource ClassicSplitterThumbStyle}"
-                           DragDelta="PreviewSplitter_DragDelta"
-                           DragCompleted="PreviewGridSplitter_DragCompleted" />
-
-                    <!-- Preview Panel -->
-                    <Border x:Name="PreviewPanel" Grid.Column="4" Style="{StaticResource ClassicPaneSurfaceStyle}" Margin="0"
-                            Focusable="True" KeyboardNavigation.TabIndex="90">
-                        <DockPanel>
-                            <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewFileName}"
-                                       FontWeight="SemiBold" Padding="8,6,8,2"
-                                       TextTrimming="CharacterEllipsis" />
-                            <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewFileInfo}"
-                                       Foreground="Gray" Padding="8,0,8,4" FontSize="10" />
-                            <Border DockPanel.Dock="Top" BorderBrush="{StaticResource ClassicPaneBorderBrush}"
-                                    BorderThickness="0,1,0,0" Margin="0,0,0,0" />
-                            <!-- Image preview -->
-                            <Image DockPanel.Dock="Top"
-                                   Source="{Binding PreviewImageSource}"
-                                   Stretch="Uniform" MaxHeight="400"
-                                   Margin="4" RenderOptions.BitmapScalingMode="HighQuality"
-                                   Visibility="{Binding HasPreviewImage, Converter={StaticResource BoolToVisibility}}" />
-                            <!-- Rich Text preview (Markdown / Source) -->
-                            <FlowDocumentScrollViewer Document="{Binding PreviewFlowDocument}"
-                                                      VerticalScrollBarVisibility="Auto"
-                                                      HorizontalScrollBarVisibility="Auto"
-                                                      BorderThickness="0" Background="Transparent"
-                                                      Padding="0"
-                                                      Visibility="{Binding HasPreviewRichText, Converter={StaticResource BoolToVisibility}}" />
-
-                            <!-- Text preview -->
-                            <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                          HorizontalScrollBarVisibility="Auto"
-                                          Visibility="{Binding HasPreviewText, Converter={StaticResource BoolToVisibility}}">
-                                <TextBox Text="{Binding PreviewText, Mode=OneWay}"
-                                         IsReadOnly="True" TextWrapping="Wrap"
-                                         FontFamily="Consolas" FontSize="11"
-                                         BorderThickness="0" Background="Transparent"
-                                         Padding="8,4" />
-                            </ScrollViewer>
-                            <TextBlock Text="{Binding PreviewStatusText}"
-                                       Margin="8"
-                                       Foreground="#5A6F89"
-                                       TextWrapping="Wrap"
-                                       Visibility="{Binding HasPreviewStatus, Converter={StaticResource BoolToVisibility}}" />
-                        </DockPanel>
-                    </Border>
                 </Grid>
             </Grid>
             </DockPanel>

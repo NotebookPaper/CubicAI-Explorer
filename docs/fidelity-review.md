@@ -42,7 +42,7 @@ Menus, shortcuts and the status bar were also organised differently, so muscle m
 | 13 | Startup defaults | Bookmarks bar hidden; Recent and Saved Searches do not exist; address bar in text mode; sidebar about 215–240px | Bookmarks bar, Recent and Saved Searches all shown by default; 250px sidebar | FIXED (existing settings files are migrated once; address bar mode is left as the user had it) |
 | 14 | Fonts and spacing | System UI font (Segoe UI 9pt on Vista+), 17–18px rows | Tahoma 12 everywhere, bold gradient headers | FIXED by #5 (the old Tahoma window style never applied to the derived window class, so the system UI font was already in use; bold gradient headers are gone) |
 | 15 | Window title | `<folder> - CubicExplorer` (PathInTitle) | Fixed `CubicAI Explorer` | FIXED |
-| 16 | Quickview panel | Docked panel in the left tab group (also a Quickview tab type) | Preview column on the far right of the file area | TODO |
+| 16 | Quickview panel | Docked panel in the left tab group (also a Quickview tab type) | Preview column on the far right of the file area | FIXED (hidden by default to avoid loading previews nobody is looking at; the saved PreviewWidth setting is now unused) |
 | 17 | Folder tree behaviour | Auto-expand on browse, auto-collapse other branches, centre on browse | Expands and scrolls to the current folder; no auto-collapse | TODO |
 | 18 | Dockable/floating panels, toolbar customizer, skins, languages, text editor tab, plugins | Present | Absent | WONTFIX (out of scope for a look-and-feel pass) |
 
@@ -62,6 +62,7 @@ Everything marked FIXED compiles with 0 warnings / 0 errors, but please eyeball 
 - **Title (#15)**: the title bar reads `<current folder path> - CubicAI Explorer` and follows navigation and tab switches; Help → About shows the real build version.
 - **File list (#11)**: headers read Name / Size / Item type / Date modified and clicking them still sorts (sorting maps on the header text); Size is right-aligned; dates use the regional short format; double-click on empty space goes up one folder; double-clicking a column divider or scroll bar no longer opens the selected item.
 - **Filters panel (#12)**: the Filters tab lists `Show Folders (n)`, `Show All Files (n)` and one checkbox per extension with counts; ticking extensions narrows the list and bolds the row; Show All Files clears the ticks; the text box filters by name as before; the broom button clears everything; filters reset when changing folder; Ctrl+4 shows/hides the panel and focuses the text box; the status bar shows 'Filtered' while a filter is active; there is no longer a Filter strip above the file list.
+- **Quickview (#16)**: the toolbar Quickview button, Ctrl+3, F7 and View → Panels → Quickview add a Quickview tab to the left panel group and select it; image / text / markdown previews render inside the narrower panel; closing it from the caption X or the same shortcuts removes the tab.
 _(filled in as items are fixed)_
 
 ## Notes for whoever resumes this

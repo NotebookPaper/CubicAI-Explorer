@@ -3764,7 +3764,7 @@ internal static class Program
         Assert(main.Contains("GotKeyboardFocus=\"RightPane_GotKeyboardFocus\""), "Right pane focus tracking should be wired.");
         Assert(main.Contains("ToggleDualPaneCommand"), "Dual pane menu should invoke the dual pane command.");
         Assert(main.Contains("TogglePreviewCommand"), "Preview menu should invoke the preview command.");
-        Assert(main.Contains("PreviewGridSplitter"), "Preview splitter should be named for layout-width persistence.");
+        Assert(main.Contains("QuickviewPanelTab"), "Quickview should be a tab of the left panel group.");
         Assert(main.Contains("PreviewPanel"), "Preview panel should be focusable for keyboard navigation.");
         Assert(mainCs.Contains("Key.D1"), "Ctrl+1 shortcut should be handled.");
         Assert(mainCs.Contains("Key.D2"), "Ctrl+2 shortcut should be handled.");
@@ -3776,7 +3776,6 @@ internal static class Program
         Assert(mainCs.Contains("PopulateNewMenu"), "Dynamic new-file template menu should be built in code-behind.");
         Assert(mainCs.Contains("PopulateExternalToolsMenu"), "Dynamic external tools menu should be built in code-behind.");
         Assert(mainCs.Contains("PopulateLayoutsMenu"), "Layout menu population should be implemented.");
-        Assert(mainCs.Contains("PreviewGridSplitter_DragCompleted"), "Preview splitter resize persistence should be implemented.");
         Assert(mainCs.Contains("ApplyGrouping"), "Grouping should be applied from code-behind for both panes.");
         Assert(mainCs.Contains("InternalManualReorderFormat"), "Manual sort drag/drop should use a dedicated internal format.");
         Assert(mainCs.Contains("ManualSorting_Click"), "Manual sorting handler should be implemented.");

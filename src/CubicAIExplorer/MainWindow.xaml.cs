@@ -2233,7 +2233,6 @@ public partial class MainWindow : Window
             _boundViewModel.PropertyChanged -= ViewModel_PropertyChanged;
             _boundViewModel.Tabs.CollectionChanged -= Tabs_CollectionChanged;
             _boundViewModel.DualPaneModeChanged -= ViewModel_DualPaneModeChanged;
-            _boundViewModel.PreviewModeChanged -= ViewModel_PreviewModeChanged;
             _boundViewModel.OpenPreferencesRequested -= ViewModel_OpenPreferencesRequested;
             _boundViewModel.SplitFileRequested -= ViewModel_SplitFileRequested;
             _boundViewModel.JoinFileRequested -= ViewModel_JoinFileRequested;
@@ -2249,7 +2248,6 @@ public partial class MainWindow : Window
             _boundViewModel.PropertyChanged += ViewModel_PropertyChanged;
             _boundViewModel.Tabs.CollectionChanged += Tabs_CollectionChanged;
             _boundViewModel.DualPaneModeChanged += ViewModel_DualPaneModeChanged;
-            _boundViewModel.PreviewModeChanged += ViewModel_PreviewModeChanged;
             _boundViewModel.OpenPreferencesRequested += ViewModel_OpenPreferencesRequested;
             _boundViewModel.SplitFileRequested += ViewModel_SplitFileRequested;
             _boundViewModel.JoinFileRequested += ViewModel_JoinFileRequested;
@@ -2372,10 +2370,6 @@ public partial class MainWindow : Window
         else if (e.PropertyName == nameof(MainViewModel.DetailsColumnSettings))
         {
             ApplyDetailsLayoutToBothPanes();
-        }
-        else if (e.PropertyName == nameof(MainViewModel.PreviewWidth))
-        {
-            UpdatePreviewPanelWidth();
         }
         else if (e.PropertyName == nameof(MainViewModel.CurrentPanePath))
         {
@@ -3254,29 +3248,6 @@ public partial class MainWindow : Window
         UpdatePaneHighlight();
     }
 
-    private void ViewModel_PreviewModeChanged(object? sender, EventArgs e)
-    {
-        var enabled = _boundViewModel?.IsPreviewVisible == true;
-        PreviewSplitterCol.Width = enabled ? GridLength.Auto : new GridLength(0);
-        UpdatePreviewPanelWidth();
-    }
-
-    private void UpdatePreviewPanelWidth()
-    {
-        var enabled = _boundViewModel?.IsPreviewVisible == true;
-        PreviewCol.Width = enabled
-            ? new GridLength(Math.Max(180, _boundViewModel?.PreviewWidth ?? 280))
-            : new GridLength(0);
-    }
-
-    private void PreviewGridSplitter_DragCompleted(object sender, DragCompletedEventArgs e)
-    {
-        if (_boundViewModel == null || !_boundViewModel.IsPreviewVisible)
-            return;
-
-        _boundViewModel.PreviewWidth = Math.Max(180, PreviewCol.ActualWidth);
-    }
-
     private void ViewModel_OpenPreferencesRequested(object? sender, EventArgs e)
     {
         var dialog = new PreferencesWindow(ViewModel.CurrentSettings);
@@ -3786,6 +3757,8 @@ public partial class MainWindow : Window
     private SidePanel[] SidePanels => _sidePanels ??=
     [
         new SidePanel(BookmarksPanelTab, nameof(MainViewModel.IsBookmarksVisible), vm => vm.IsBookmarksVisible, (vm, v) => vm.IsBookmarksVisible = v),
+        new SidePanel(QuickviewPanelTab, nameof(MainViewModel.IsPreviewVisible), vm => vm.IsPreviewVisible,
+            (vm, v) => { if (vm.IsPreviewVisible != v) vm.TogglePreviewCommand.Execute(null); }),
         new SidePanel(FiltersPanelTab, nameof(MainViewModel.IsFiltersVisible), vm => vm.IsFiltersVisible, (vm, v) => vm.IsFiltersVisible = v),
         new SidePanel(StackPanelTab, nameof(MainViewModel.IsDropStackVisible), vm => vm.IsDropStackVisible, (vm, v) => vm.IsDropStackVisible = v),
         new SidePanel(RecentPanelTab, nameof(MainViewModel.IsRecentFoldersVisible), vm => vm.IsRecentFoldersVisible, (vm, v) => vm.IsRecentFoldersVisible = v),
@@ -3893,13 +3866,6 @@ public partial class MainWindow : Window
 
         leftCol.Width = new GridLength(newLeft, GridUnitType.Pixel);
         rightCol.Width = new GridLength(newRight, GridUnitType.Pixel);
-    }
-
-    private void PreviewSplitter_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
-    {
-        // Preview column grows when dragged left (negative delta)
-        var newWidth = Math.Max(180, PreviewCol.ActualWidth - e.HorizontalChange);
-        PreviewCol.Width = new GridLength(newWidth, GridUnitType.Pixel);
     }
 
     private bool TryGetSelectedFolderTreePath(out string path)
