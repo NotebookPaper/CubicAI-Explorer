@@ -488,7 +488,7 @@
 
         <!-- List view: compact single-line items -->
         <DataTemplate x:Key="ListViewItemTemplate">
-            <StackPanel Orientation="Horizontal" Margin="2,1">
+            <StackPanel Orientation="Horizontal" Margin="2,0">
                 <Image Source="{Binding ., Converter={StaticResource ShellIconConverter}}"
                        Width="16" Height="16" Margin="0,0,4,0" />
                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />

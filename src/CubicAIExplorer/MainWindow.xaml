@@ -658,9 +658,16 @@
         <!-- Status Bar -->
         <StatusBar DockPanel.Dock="Bottom" Visibility="{Binding IsStatusBarVisible, Converter={StaticResource BoolToVisibility}}">
             <StatusBar.Resources>
-                <Style TargetType="Separator" BasedOn="{StaticResource {x:Static StatusBar.SeparatorStyleKey}}">
-                    <Setter Property="Background" Value="{StaticResource ToolbarSeparatorBrush}" />
+                <!-- Own template rather than the theme's, so the divider colour does not depend on it -->
+                <Style TargetType="Separator">
                     <Setter Property="Margin" Value="1,5" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="Separator">
+                                <Border Width="1" Background="{StaticResource ToolbarSeparatorBrush}" SnapsToDevicePixels="True" />
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
                 </Style>
             </StatusBar.Resources>
             <!-- Original layout: "x/y Selected" | "selected size / folder size" ... focused item info on the right -->
