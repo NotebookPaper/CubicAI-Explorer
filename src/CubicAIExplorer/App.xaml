@@ -239,7 +239,13 @@
                         </Grid>
                         <ControlTemplate.Triggers>
                             <!-- Last sibling: the vertical line stops at the item -->
-                            <DataTrigger Binding="{Binding RelativeSource={RelativeSource Self}, Converter={StaticResource TreeLineConverter}}" Value="True">
+                            <DataTrigger Value="True">
+                                <DataTrigger.Binding>
+                                    <MultiBinding Converter="{StaticResource TreeLineConverter}">
+                                        <Binding RelativeSource="{RelativeSource Self}" />
+                                        <Binding Path="Items.Count" RelativeSource="{RelativeSource AncestorType=ItemsControl}" />
+                                    </MultiBinding>
+                                </DataTrigger.Binding>
                                 <Setter TargetName="VLine" Property="Grid.RowSpan" Value="1" />
                                 <Setter TargetName="VLine" Property="Height" Value="9" />
                                 <Setter TargetName="VLine" Property="VerticalAlignment" Value="Top" />
