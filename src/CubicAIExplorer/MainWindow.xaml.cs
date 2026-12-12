@@ -52,7 +52,10 @@ public partial class MainWindow : Window
     private Point _dragStartPoint;
     private Point _rightPaneDragStartPoint;
     private bool _suppressAutoComplete;
-    private bool _isEditModeActive { get => ViewModel.IsAddressBarEditMode; set => ViewModel.IsAddressBarEditMode = value; }
+    // Address bar display preference: text mode (the original's default) keeps the
+    // path text box permanently visible; breadcrumb mode shows path segments and
+    // only swaps the text box in while a path is being typed.
+    private bool IsAddressTextMode { get => ViewModel.IsAddressBarEditMode; set => ViewModel.IsAddressBarEditMode = value; }
     private bool _suppressRightPaneAutoComplete;
     private bool _isApplyingDetailsLayout;
     private readonly System.Windows.Threading.DispatcherTimer _bookmarkHoverExpandTimer;
@@ -94,8 +97,8 @@ public partial class MainWindow : Window
         EnsureTabStripParts();
         QueueTabStripUpdate(scrollActiveIntoView: true);
         QueueFilePaneVisibilityCheck();
-        if (ViewModel.IsAddressBarEditMode)
-            SwitchToEditMode();
+        if (IsAddressTextMode)
+            ShowAddressTextBox(focus: false);
     }
 
     private void MainWindow_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -244,7 +247,8 @@ public partial class MainWindow : Window
             {
                 AddressAutoCompletePopup.IsOpen = false;
                 ViewModel.NavigateToAddressCommand.Execute(null);
-                SwitchToBreadcrumbMode();
+                EndAddressEdit(restoreText: false);
+                FocusCurrentFileList();
             }
             e.Handled = true;
         }
@@ -256,7 +260,8 @@ public partial class MainWindow : Window
             }
             else
             {
-                SwitchToBreadcrumbMode();
+                EndAddressEdit(restoreText: true);
+                FocusCurrentFileList();
             }
             e.Handled = true;
         }
@@ -313,30 +318,29 @@ public partial class MainWindow : Window
         AddressAutoCompletePopup.IsOpen = false;
 
         ViewModel.NavigateCurrentPaneToPath(path);
-        SwitchToBreadcrumbMode();
+        EndAddressEdit(restoreText: false);
     }
 
     private void AddressBar_LostFocus(object sender, RoutedEventArgs e)
     {
         if (AddressAutoCompletePopup.IsMouseOver) return;
-        AddressAutoCompletePopup.IsOpen = false;
-        if (_isEditModeActive)
-        {
-            Dispatcher.BeginInvoke(() =>
-            {
-                if (_isEditModeActive)
-                {
-                    AddressBar.Focus();
-                }
-            }, System.Windows.Threading.DispatcherPriority.Input);
-            return;
-        }
-        SwitchToBreadcrumbMode();
+
+        // Leaving the box abandons whatever was typed. Focus is never pulled back:
+        // text mode used to re-focus the address bar on every focus change, which
+        // trapped the keyboard there until Enter or Esc.
+        EndAddressEdit(restoreText: true);
     }
 
     private void AddressBarGo_Click(object sender, RoutedEventArgs e)
     {
-        SwitchToBreadcrumbMode();
+        // Runs before the button's navigate command; just closes a temporary edit.
+        EndAddressEdit(restoreText: false);
+    }
+
+    private void SwitchToBreadcrumb_Click(object sender, RoutedEventArgs e)
+    {
+        IsAddressTextMode = false;
+        EndAddressEdit(restoreText: true);
     }
 
     private void BreadcrumbBar_MouseDown(object sender, MouseButtonEventArgs e)
@@ -400,7 +404,8 @@ public partial class MainWindow : Window
 
     private void SwitchToEditMode_Click(object sender, RoutedEventArgs e)
     {
-        SwitchToEditMode();
+        IsAddressTextMode = true;
+        ShowAddressTextBox(focus: true);
     }
 
     private void AddressBar_GotFocus(object sender, RoutedEventArgs e)
@@ -417,20 +422,48 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SwitchToEditMode()
+    /// <summary>Starts typing a path (Alt+D, Ctrl+L, click on the breadcrumb chrome).</summary>
+    private void SwitchToEditMode() => ShowAddressTextBox(focus: true);
+
+    private void ShowAddressTextBox(bool focus)
     {
-        _isEditModeActive = true;
         BreadcrumbBar.Visibility = Visibility.Collapsed;
         AddressBarPanel.Visibility = Visibility.Visible;
-        AddressBar.Focus();
-        AddressBar.SelectAll();
+        if (focus)
+        {
+            AddressBar.Focus();
+            AddressBar.SelectAll();
+        }
     }
 
-    private void SwitchToBreadcrumbMode()
+    /// <summary>
+    /// Finishes a path edit. In breadcrumb mode the segments come back; in text mode
+    /// the box stays, optionally reset to the current folder.
+    /// </summary>
+    private void EndAddressEdit(bool restoreText)
     {
-        _isEditModeActive = false;
-        AddressBarPanel.Visibility = Visibility.Collapsed;
-        BreadcrumbBar.Visibility = Visibility.Visible;
+        AddressAutoCompletePopup.IsOpen = false;
+
+        if (!IsAddressTextMode)
+        {
+            AddressBarPanel.Visibility = Visibility.Collapsed;
+            BreadcrumbBar.Visibility = Visibility.Visible;
+        }
+
+        if (restoreText && ViewModel.AddressBarText != ViewModel.CurrentPanePath)
+        {
+            _suppressAutoComplete = true;
+            ViewModel.AddressBarText = ViewModel.CurrentPanePath;
+            _suppressAutoComplete = false;
+        }
+    }
+
+    private void FocusCurrentFileList()
+    {
+        if (ViewModel.IsDualPaneMode && ViewModel.IsRightPaneActive)
+            RightPaneListView.Focus();
+        else
+            FileListView.Focus();
     }
 
     private void SwitchToRightPaneAddressEditMode()
@@ -472,7 +505,7 @@ public partial class MainWindow : Window
             && lb.SelectedItem is Models.RecentFolderItem recent)
         {
             ViewModel.NavigateCurrentPaneToPath(recent.FullPath);
-            SwitchToBreadcrumbMode();
+            EndAddressEdit(restoreText: false);
             lb.SelectedItem = null; // Reset selection so clicking the same item again works
         }
     }

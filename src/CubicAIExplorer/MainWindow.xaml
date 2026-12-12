@@ -1403,9 +1403,11 @@
                                        MouseLeftButtonDown="BreadcrumbBar_MouseDown">
                                 <Image Source="{Binding CurrentPanePath, Converter={StaticResource ShellIconConverter}}"
                                        Width="16" Height="16" Margin="4,0,2,0" VerticalAlignment="Center" />
-                                <Button DockPanel.Dock="Right" Content="..>" FontSize="10" FontWeight="Bold"
-                                        ToolTip="Switch to Edit Mode" Width="24" BorderThickness="0" Background="Transparent"
-                                        Click="SwitchToEditMode_Click" />
+                                <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,1,0"
+                                        ToolTip="Show Path as Text"
+                                        Click="SwitchToEditMode_Click">
+                                    <Image Source="Resources/Toolbar/16/text.png" Width="16" Height="16" />
+                                </Button>
                                 <ItemsControl x:Name="BreadcrumbItems" ItemsSource="{Binding BreadcrumbSegments}"
                                               VerticalAlignment="Center">
                                     <ItemsControl.ItemsPanel>
@@ -1479,9 +1481,17 @@
                             <DockPanel x:Name="AddressBarPanel" Visibility="Collapsed">
                                 <Image Source="{Binding CurrentPanePath, Converter={StaticResource ShellIconConverter}}"
                                        Width="16" Height="16" Margin="4,0,2,0" VerticalAlignment="Center" />
-                                <Button DockPanel.Dock="Right" Command="{Binding NavigateToAddressCommand}"
-                                        ToolTip="Go" Padding="4,0" MinWidth="24" BorderThickness="0" Background="Transparent">
-                                    <Image Source="{StaticResource IconGo}" Width="14" Height="14" />
+                                <!-- Not focusable: clicking them must not count as leaving the text box -->
+                                <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,1,0"
+                                        ToolTip="Show Breadcrumbs"
+                                        Click="SwitchToBreadcrumb_Click">
+                                    <Image Source="Resources/Toolbar/16/breadcrumb.png" Width="16" Height="16" />
+                                </Button>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}" Margin="0"
+                                        Command="{Binding NavigateToAddressCommand}"
+                                        Click="AddressBarGo_Click"
+                                        ToolTip="Go">
+                                    <Image Source="{StaticResource IconGo}" Width="16" Height="16" />
                                 </Button>
                                 <TextBox x:Name="AddressBar"
                                          Text="{Binding AddressBarText, UpdateSourceTrigger=PropertyChanged}"

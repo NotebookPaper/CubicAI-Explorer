@@ -47,6 +47,7 @@ public sealed class UserSettings
         ShowBookmarksBar = false;
         ShowRecentFolders = false;
         ShowSavedSearches = false;
+        AddressBarEditMode = true;
         LayoutVersion = CurrentLayoutVersion;
     }
 
@@ -70,7 +71,8 @@ public sealed class UserSettings
     public List<string> FilterHistory { get; set; } = [];
     public List<ManualSortFolderOrder> ManualSortFolders { get; set; } = [];
 
-    public bool AddressBarEditMode { get; set; }
+    /// <summary>True = path shown as editable text (the original's default); false = breadcrumbs.</summary>
+    public bool AddressBarEditMode { get; set; } = true;
 
     // Window State
     public double SidebarWidth { get; set; } = 230;
