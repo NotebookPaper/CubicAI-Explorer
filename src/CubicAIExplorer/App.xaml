@@ -64,6 +64,80 @@
             <Setter Property="Background" Value="{StaticResource ClassicHeaderBrush}" />
         </Style>
 
+        <!-- Docked panel caption bar (Bookmarks / Folders ...) -->
+        <Style x:Key="PanelCaptionStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource ClassicHeaderBrush}" />
+            <Setter Property="Padding" Value="4,2,2,2" />
+            <Setter Property="MinHeight" Value="20" />
+        </Style>
+
+        <!-- Small "x" button at the right end of a panel caption -->
+        <Style x:Key="PanelCaptionButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
+                            <Path Data="M0,0 L7,7 M7,0 L0,7" Stroke="Black" StrokeThickness="1.6"
+                                  Width="7" Height="7" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#FFE7A2" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#C2A978" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Tabbed panel group: content on top, flat panel tabs along the bottom -->
+        <Style x:Key="SidePanelTabItemStyle" TargetType="TabItem">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent"
+                                BorderThickness="1,0,1,1" Padding="5,2,5,2" Margin="0,-1,0,0">
+                            <ContentPresenter ContentSource="Header" RecognizesAccessKey="False"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#F2F7FD" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="White" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#708298" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SidePanelTabControlStyle" TargetType="TabControl">
+            <Setter Property="ItemContainerStyle" Value="{StaticResource SidePanelTabItemStyle}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabControl">
+                        <DockPanel KeyboardNavigation.TabNavigation="Local">
+                            <Border DockPanel.Dock="Bottom" Background="{StaticResource ClassicChromeBrush}"
+                                    BorderBrush="#708298" BorderThickness="0,1,0,0" Padding="3,0,3,2">
+                                <TabPanel IsItemsHost="True" />
+                            </Border>
+                            <Border Background="White">
+                                <ContentPresenter ContentSource="SelectedContent" />
+                            </Border>
+                        </DockPanel>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="ClassicPaneSurfaceStyle" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource ClassicPaneBackgroundBrush}" />
             <Setter Property="BorderBrush" Value="{StaticResource ClassicPaneBorderBrush}" />

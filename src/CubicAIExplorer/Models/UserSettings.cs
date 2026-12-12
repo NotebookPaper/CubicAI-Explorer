@@ -35,6 +35,7 @@ public sealed class UserSettings
     public bool ShowBookmarksBar { get; set; } = true;
     public bool ShowSavedSearches { get; set; } = true;
     public bool ShowDropStack { get; set; }
+    public bool ShowFolders { get; set; } = true;
     public List<ExternalTool> ExternalTools { get; set; } = [];
     public NameMatchMode FilterMatchMode { get; set; } = NameMatchMode.Contains;
     public NameMatchMode SearchMatchMode { get; set; } = NameMatchMode.Contains;

@@ -1157,22 +1157,13 @@ public partial class MainWindow : Window
 
     private void BookmarkTree_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
-        if (BookmarkTree.SelectedItem is not BookmarkItem bookmark)
-        {
+        // The original shows its own bookmark menu here (UseSystemPopupMenu is off by
+        // default), never the shell menu: Rename/Delete/Add Category must stay reachable
+        // for bookmarks whose target exists. Right-clicking empty space falls through to
+        // the tree's background menu.
+        var overItem = FindVisualParent<TreeViewItem>(e.OriginalSource as DependencyObject) != null;
+        if (overItem && BookmarkTree.SelectedItem is not BookmarkItem)
             e.Handled = true;
-            return;
-        }
-
-        if (ViewModel.CurrentSettings.UseShellContextMenu
-            && !string.IsNullOrWhiteSpace(bookmark.Path)
-            && Path.IsPathRooted(bookmark.Path)
-            && (Directory.Exists(bookmark.Path) || File.Exists(bookmark.Path)))
-        {
-            if (ShowShellContextMenuForPaths(BookmarkTree, new List<string> { bookmark.Path }))
-            {
-                e.Handled = true;
-            }
-        }
     }
 
     private void FileList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
@@ -2134,7 +2125,7 @@ public partial class MainWindow : Window
             HookRightFileListViewModel(_boundViewModel.RightPaneTab?.FileList);
             ApplyDetailsLayoutToBothPanes();
             UpdatePaneHighlight();
-            UpdateSidebarRowHeights();
+            UpdateSidebarLayout();
             QueueTabStripUpdate(scrollActiveIntoView: true);
             QueueFilePaneVisibilityCheck();
         }
@@ -2256,12 +2247,9 @@ public partial class MainWindow : Window
             UpdatePaneHighlight();
         }
 
-        if (e.PropertyName is nameof(MainViewModel.IsRecentFoldersVisible)
-            or nameof(MainViewModel.IsBookmarksVisible)
-            or nameof(MainViewModel.IsSavedSearchesVisible)
-            or nameof(MainViewModel.IsDropStackVisible))
+        if (IsSidebarLayoutProperty(e.PropertyName))
         {
-            UpdateSidebarRowHeights();
+            UpdateSidebarLayout(e.PropertyName);
         }
     }
 
@@ -3587,61 +3575,97 @@ public partial class MainWindow : Window
             : (Brush)FindResource("ClassicHeaderBrush");
     }
 
-    private readonly GridLength _zeroHeight = new(0, GridUnitType.Pixel);
+    // The left column mirrors the original's default dock layout: a tabbed panel
+    // group (Bookmarks, Stack, ...) above the Folders panel. Each panel has a
+    // visibility flag on the view model; this table is the single place that maps
+    // a flag to its tab.
+    private sealed record SidePanel(System.Windows.Controls.TabItem Tab, string PropertyName, Func<MainViewModel, bool> IsVisible, Action<MainViewModel, bool> SetVisible);
 
-    // Single source of truth for the sidebar's stacked sections, in top-to-bottom
-    // order. Every sidebar layout concern (row heights, splitter visibility, drag
-    // targets) is driven from this table instead of duplicating the row indexes,
-    // default heights, and visibility flags across several helpers.
-    private sealed record SidebarSection(
-        RowDefinition Row,
-        Thumb? SplitterBelow,
-        Func<MainViewModel, bool> IsVisible,
-        GridLength DefaultHeight,
-        double MinDragHeight);
+    private SidePanel[]? _sidePanels;
 
-    private SidebarSection[]? _sidebarSections;
-
-    private SidebarSection[] SidebarSections => _sidebarSections ??=
+    private SidePanel[] SidePanels => _sidePanels ??=
     [
-        new SidebarSection(RecentRow, RecentSplitter, vm => vm.IsRecentFoldersVisible, new GridLength(120), 60d),
-        new SidebarSection(BookmarksRow, BookmarksSplitter, vm => vm.IsBookmarksVisible, new GridLength(1, GridUnitType.Star), 60d),
-        new SidebarSection(SavedSearchesRow, SavedSearchesSplitter, vm => vm.IsSavedSearchesVisible, new GridLength(120), 60d),
-        new SidebarSection(DropStackRow, DropStackSplitter, vm => vm.IsDropStackVisible, new GridLength(180), 60d),
-        // Folders (row 8) is always visible and anchors the bottom of the stack.
-        new SidebarSection(SidebarGrid.RowDefinitions[8], null, static _ => true, new GridLength(2, GridUnitType.Star), 100d),
+        new SidePanel(BookmarksPanelTab, nameof(MainViewModel.IsBookmarksVisible), vm => vm.IsBookmarksVisible, (vm, v) => vm.IsBookmarksVisible = v),
+        new SidePanel(StackPanelTab, nameof(MainViewModel.IsDropStackVisible), vm => vm.IsDropStackVisible, (vm, v) => vm.IsDropStackVisible = v),
+        new SidePanel(RecentPanelTab, nameof(MainViewModel.IsRecentFoldersVisible), vm => vm.IsRecentFoldersVisible, (vm, v) => vm.IsRecentFoldersVisible = v),
+        new SidePanel(SearchesPanelTab, nameof(MainViewModel.IsSavedSearchesVisible), vm => vm.IsSavedSearchesVisible, (vm, v) => vm.IsSavedSearchesVisible = v),
     ];
 
-    private void UpdateSidebarRowHeights()
+    private bool IsSidebarLayoutProperty(string? propertyName)
+        => propertyName == nameof(MainViewModel.IsFoldersVisible)
+           || Array.Exists(SidePanels, p => p.PropertyName == propertyName);
+
+    private void UpdateSidebarLayout(string? changedProperty = null)
     {
         var vm = _boundViewModel;
         if (vm == null) return;
 
-        foreach (var section in SidebarSections)
+        var panels = SidePanels;
+
+        // Showing a panel brings it to the front, as in the original.
+        var shown = Array.Find(panels, p => p.PropertyName == changedProperty && p.IsVisible(vm));
+        if (shown != null)
+            SidePanelTabs.SelectedItem = shown.Tab;
+
+        // Never leave a hidden panel selected.
+        var selected = Array.Find(panels, p => ReferenceEquals(p.Tab, SidePanelTabs.SelectedItem));
+        if (selected == null || !selected.IsVisible(vm))
         {
-            if (!section.IsVisible(vm))
-                section.Row.Height = _zeroHeight;
-            else if (section.Row.Height.Value < 1)
-                section.Row.Height = section.DefaultHeight;
+            var firstVisible = Array.Find(panels, p => p.IsVisible(vm));
+            if (firstVisible != null)
+                SidePanelTabs.SelectedItem = firstVisible.Tab;
         }
 
-        UpdateSidebarSplitterVisibility(vm);
+        var groupVisible = Array.Exists(panels, p => p.IsVisible(vm));
+        var foldersVisible = vm.IsFoldersVisible;
+
+        PanelGroup.Visibility = groupVisible ? Visibility.Visible : Visibility.Collapsed;
+        FoldersPanel.Visibility = foldersVisible ? Visibility.Visible : Visibility.Collapsed;
+        SidebarSplitter.Visibility = groupVisible && foldersVisible ? Visibility.Visible : Visibility.Collapsed;
+
+        SetSidebarRow(PanelGroupRow, groupVisible);
+        SetSidebarRow(FoldersRow, foldersVisible);
+
+        // With every panel closed the whole column (and its splitter) goes away.
+        var anyVisible = groupVisible || foldersVisible;
+        SidebarGrid.Visibility = anyVisible ? Visibility.Visible : Visibility.Collapsed;
+        MainVerticalSplitter.Visibility = anyVisible ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static void SetSidebarRow(RowDefinition row, bool visible)
+    {
+        if (!visible)
+            row.Height = new GridLength(0, GridUnitType.Pixel);
+        else if (row.Height.Value < 0.0001)
+            row.Height = new GridLength(1, GridUnitType.Star);
     }
 
     private void SidebarSplitter_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
     {
-        if (sender is not Thumb thumb) return;
+        const double minHeight = 60d;
+        var total = PanelGroupRow.ActualHeight + FoldersRow.ActualHeight;
+        if (total < minHeight * 2) return;
 
-        if (!TryGetSidebarDragSections(thumb, out var above, out var below))
-            return;
+        var newAbove = Math.Clamp(PanelGroupRow.ActualHeight + e.VerticalChange, minHeight, total - minHeight);
 
-        var newAbove = Math.Max(above.MinDragHeight, above.Row.ActualHeight + e.VerticalChange);
-        var newBelow = Math.Max(below.MinDragHeight, below.Row.ActualHeight - e.VerticalChange);
+        // Star sizes keep the split proportional when the window is resized.
+        PanelGroupRow.Height = new GridLength(newAbove, GridUnitType.Star);
+        FoldersRow.Height = new GridLength(total - newAbove, GridUnitType.Star);
+    }
 
-        if (newAbove < above.MinDragHeight || newBelow < below.MinDragHeight) return;
+    private void PanelGroupClose_Click(object sender, RoutedEventArgs e)
+    {
+        var vm = _boundViewModel;
+        if (vm == null) return;
 
-        above.Row.Height = new GridLength(newAbove, GridUnitType.Pixel);
-        below.Row.Height = new GridLength(newBelow, GridUnitType.Pixel);
+        var selected = Array.Find(SidePanels, p => ReferenceEquals(p.Tab, SidePanelTabs.SelectedItem));
+        selected?.SetVisible(vm, false);
+    }
+
+    private void FoldersPanelClose_Click(object sender, RoutedEventArgs e)
+    {
+        if (_boundViewModel != null)
+            _boundViewModel.IsFoldersVisible = false;
     }
 
     private void MainVerticalSplitter_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
@@ -3675,70 +3699,6 @@ public partial class MainWindow : Window
         // Preview column grows when dragged left (negative delta)
         var newWidth = Math.Max(180, PreviewCol.ActualWidth - e.HorizontalChange);
         PreviewCol.Width = new GridLength(newWidth, GridUnitType.Pixel);
-    }
-
-    private void UpdateSidebarSplitterVisibility(MainViewModel vm)
-    {
-        var sections = SidebarSections;
-
-        // A section's splitter is shown only when the section itself is visible
-        // AND at least one later section is visible. Because hidden sections never
-        // keep their splitter, exactly one splitter renders between any two
-        // adjacent visible sections (the one belonging to the upper section).
-        for (var i = 0; i < sections.Length; i++)
-        {
-            var splitter = sections[i].SplitterBelow;
-            if (splitter == null) continue;
-
-            var visible = sections[i].IsVisible(vm) && HasVisibleSectionAfter(sections, i, vm);
-            splitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        }
-    }
-
-    private bool TryGetSidebarDragSections(Thumb thumb, out SidebarSection above, out SidebarSection below)
-    {
-        above = null!;
-        below = null!;
-
-        var vm = _boundViewModel;
-        if (vm == null) return false;
-
-        var sections = SidebarSections;
-        var splitterIndex = Array.FindIndex(sections, s => ReferenceEquals(s.SplitterBelow, thumb));
-        if (splitterIndex < 0) return false;
-
-        // Nearest visible section at or above the dragged splitter.
-        for (var i = splitterIndex; i >= 0; i--)
-        {
-            if (sections[i].IsVisible(vm))
-            {
-                above = sections[i];
-                break;
-            }
-        }
-
-        // Nearest visible section below the dragged splitter.
-        for (var i = splitterIndex + 1; i < sections.Length; i++)
-        {
-            if (sections[i].IsVisible(vm))
-            {
-                below = sections[i];
-                break;
-            }
-        }
-
-        return above is not null && below is not null;
-    }
-
-    private static bool HasVisibleSectionAfter(SidebarSection[] sections, int index, MainViewModel vm)
-    {
-        for (var i = index + 1; i < sections.Length; i++)
-        {
-            if (sections[i].IsVisible(vm))
-                return true;
-        }
-
-        return false;
     }
 
     private bool TryGetSelectedFolderTreePath(out string path)

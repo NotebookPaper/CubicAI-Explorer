@@ -152,6 +152,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private bool _isDropStackVisible;
 
     [ObservableProperty]
+    private bool _isFoldersVisible = true;
+
+    [ObservableProperty]
     private bool _isDropStackDropTarget;
 
     [ObservableProperty]
@@ -262,6 +265,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _isBookmarksBarVisible = _userSettings.ShowBookmarksBar;
         _isSavedSearchesVisible = _userSettings.ShowSavedSearches;
         _isDropStackVisible = _userSettings.ShowDropStack;
+        _isFoldersVisible = _userSettings.ShowFolders;
 
         // Initialize Window state
         _sidebarWidth = _userSettings.SidebarWidth;
@@ -344,6 +348,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             IsBookmarksBarVisible = newSettings.ShowBookmarksBar;
             IsSavedSearchesVisible = newSettings.ShowSavedSearches;
             IsDropStackVisible = newSettings.ShowDropStack;
+            IsFoldersVisible = newSettings.ShowFolders;
             SidebarWidth = newSettings.SidebarWidth;
             PreviewWidth = newSettings.PreviewWidth;
             _userSettings.OpenTabs = newSettings.OpenTabs ?? [];
@@ -4710,4 +4715,5 @@ public partial class MainViewModel : ObservableObject, IDisposable
     partial void OnIsBookmarksBarVisibleChanged(bool value) { _userSettings.ShowBookmarksBar = value; SaveSettings(); }
     partial void OnIsSavedSearchesVisibleChanged(bool value) { _userSettings.ShowSavedSearches = value; SaveSettings(); }
     partial void OnIsDropStackVisibleChanged(bool value) { _userSettings.ShowDropStack = value; SaveSettings(); }
+    partial void OnIsFoldersVisibleChanged(bool value) { _userSettings.ShowFolders = value; SaveSettings(); }
 }
