@@ -75,7 +75,7 @@ public sealed class UserSettings
     public bool AddressBarEditMode { get; set; } = true;
 
     // Window State
-    public double SidebarWidth { get; set; } = 230;
+    public double SidebarWidth { get; set; } = 241;
     public double PreviewWidth { get; set; } = 300;
     public List<string> OpenTabs { get; set; } = [];
     public List<TabItem> OpenTabItems { get; set; } = [];

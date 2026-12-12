@@ -3,7 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:CubicAIExplorer.ViewModels"
         xmlns:models="clr-namespace:CubicAIExplorer.Models"
-        Title="CubicAI Explorer" Height="700" Width="1100"
+        Title="CubicAI Explorer" Height="669" Width="916"
+        ResizeMode="CanResizeWithGrip"
         Icon="Resources/appicon-v2.ico"
         WindowStartupLocation="CenterScreen"
         d:DataContext="{d:DesignInstance vm:MainViewModel}"
@@ -136,7 +137,7 @@
         <KeyBinding Key="F8" Command="{Binding TogglePreviewCommand}" />
     </Window.InputBindings>
 
-    <DockPanel>
+    <DockPanel Background="{StaticResource ClassicChromeBrush}">
         <!-- Menu bar: same menus, order and captions as the original; rewrite-only commands are slotted in beside their nearest relatives -->
         <Menu DockPanel.Dock="Top">
             <MenuItem Header="_File">
@@ -491,7 +492,10 @@
                                     <!-- Line under the strip; the selected tab overlaps it -->
                                     <Border Height="1" VerticalAlignment="Bottom"
                                             Background="{StaticResource ClassicChromeBorderBrush}" />
-                                    <StackPanel Orientation="Horizontal" Margin="3,0,0,0">
+                                    <!-- ...and the line that closes the toolbar area above it -->
+                                    <Border Height="1" VerticalAlignment="Top"
+                                            Background="{StaticResource ClassicChromeBorderBrush}" />
+                                    <StackPanel Orientation="Horizontal" Margin="2,0,0,0">
                                         <TabPanel IsItemsHost="True" Background="Transparent" />
                                         <!-- New-tab button follows the last tab, as in the original -->
                                         <Button Style="{StaticResource ToolbarButtonStyle}"
@@ -517,7 +521,7 @@
                                         Background="{Binding TabAccentBrush}"
                                         VerticalAlignment="Top"
                                         Visibility="{Binding HasTabColor, Converter={StaticResource BoolToVisibility}}" />
-                                <DockPanel Margin="0,2,0,0">
+                                <DockPanel Margin="0,1,0,0">
                                     <DockPanel.ContextMenu>
                                 <ContextMenu>
                                     <!-- Original TabPopupMenu order; Lock Tab / Tab Color are rewrite-only and go last -->
@@ -554,7 +558,7 @@
                                 </ContextMenu>
                                     </DockPanel.ContextMenu>
                                     <Button DockPanel.Dock="Right" Style="{StaticResource PanelCaptionButtonStyle}"
-                                            Margin="6,0,4,0"
+                                            Margin="6,0,4,0" Foreground="#6D6D6D"
                                             Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                             CommandParameter="{Binding}" ToolTip="Close Tab" />
                                     <!-- DockPanel so the title fills the fitted tab width and trims with an ellipsis -->
@@ -580,7 +584,7 @@
                                             </TextBlock.Style>
                                         </TextBlock>
                                         <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"
-                                                   VerticalAlignment="Center" Margin="4,2,0,2" />
+                                                   VerticalAlignment="Center" Margin="3,1,0,2" />
                                     </DockPanel>
                                 </DockPanel>
                             </Grid>
@@ -598,6 +602,12 @@
 
         <!-- Status Bar -->
         <StatusBar DockPanel.Dock="Bottom" Visibility="{Binding IsStatusBarVisible, Converter={StaticResource BoolToVisibility}}">
+            <StatusBar.Resources>
+                <Style TargetType="Separator" BasedOn="{StaticResource {x:Static StatusBar.SeparatorStyleKey}}">
+                    <Setter Property="Background" Value="{StaticResource ToolbarSeparatorBrush}" />
+                    <Setter Property="Margin" Value="1,5" />
+                </Style>
+            </StatusBar.Resources>
             <!-- Original layout: "x/y Selected" | "selected size / folder size" ... focused item info on the right -->
             <StatusBarItem DockPanel.Dock="Right" Padding="6,2,18,2">
                 <TextBlock Text="{Binding CurrentPaneFileList.CurrentItemText, Mode=OneWay}" />
@@ -802,8 +812,8 @@
             </ScrollViewer>
         </Border>
 
-        <!-- Main Content: Folder Tree + File List -->
-        <Grid>
+        <!-- Main Content: Folder Tree + File List (3px of chrome between the tab strip and the panels) -->
+        <Grid Margin="0,3,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -1281,7 +1291,7 @@
                     </Border>
                     <Border DockPanel.Dock="Top" Background="{StaticResource ClassicToolbarBrush}" Visibility="{Binding IsDrivesVisible, Converter={StaticResource BoolToVisibility}}">
                         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                            <ItemsControl ItemsSource="{Binding Drives}" Margin="2,1">
+                            <ItemsControl ItemsSource="{Binding Drives}" Margin="2,3">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <StackPanel Orientation="Horizontal" />
@@ -1412,7 +1422,7 @@
                         <Border Style="{StaticResource ToolbarGripStyle}" Margin="4,5,2,5" />
                     </StackPanel>
                     <!-- Address bar -->
-                    <Border Margin="2,2,3,2" Background="White" BorderBrush="{StaticResource AddressBarBorderBrush}" BorderThickness="1" MinHeight="22"
+                    <Border Margin="2,2,2,2" Background="White" BorderBrush="{StaticResource AddressBarBorderBrush}" BorderThickness="1" MinHeight="22"
                             Visibility="{Binding IsAddressBarVisible, Converter={StaticResource BoolToVisibility}}">
                         <Grid>
                             <!-- Breadcrumb mode -->

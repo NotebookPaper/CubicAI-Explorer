@@ -61,6 +61,7 @@
 
         <Style TargetType="StatusBar">
             <Setter Property="Background" Value="{StaticResource ClassicStatusBrush}" />
+            <Setter Property="MinHeight" Value="25" />
         </Style>
 
         <LinearGradientBrush x:Key="TabBarBrush" StartPoint="0,0" EndPoint="0,1">
@@ -81,7 +82,7 @@
                         <Border x:Name="Bd" Background="{StaticResource TabInactiveBrush}"
                                 BorderBrush="{StaticResource TabInactiveBorderBrush}"
                                 BorderThickness="1,1,1,0" CornerRadius="2,2,0,0"
-                                Margin="0,3,-1,1" MinHeight="22" SnapsToDevicePixels="True">
+                                Margin="0,2,-1,1" MinHeight="22" SnapsToDevicePixels="True">
                             <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -109,8 +110,8 @@
         <!-- Docked panel caption bar (Bookmarks / Folders ...) -->
         <Style x:Key="PanelCaptionStyle" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource ClassicHeaderBrush}" />
-            <Setter Property="Padding" Value="4,2,2,2" />
-            <Setter Property="MinHeight" Value="20" />
+            <Setter Property="Padding" Value="2,1,2,1" />
+            <Setter Property="MinHeight" Value="18" />
         </Style>
 
         <!-- Small "x" button at the right end of a panel caption -->
@@ -143,18 +144,29 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent"
-                                BorderThickness="1,0,1,1" Padding="5,2,5,2" Margin="0,-1,0,0">
-                            <ContentPresenter ContentSource="Header" RecognizesAccessKey="False"
-                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
+                        <!-- Selected tab: chrome-coloured box hanging off the line above; the others are plain
+                             text with a short divider after them (the selected tab's edge covers its neighbour's) -->
+                        <Grid x:Name="Root" Margin="0,-1,0,0">
+                            <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent"
+                                    BorderThickness="1,0,1,1" CornerRadius="0,0,2,2" Padding="4,1,4,1"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="False"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <Rectangle x:Name="Divider" Width="1" Height="9" HorizontalAlignment="Right"
+                                       VerticalAlignment="Center" Fill="{StaticResource ToolbarSeparatorBrush}"
+                                       SnapsToDevicePixels="True" />
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#F2F7FD" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="White" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#708298" />
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource ClassicChromeBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource ClassicChromeBorderBrush}" />
+                                <Setter TargetName="Divider" Property="Visibility" Value="Collapsed" />
+                                <Setter TargetName="Root" Property="Margin" Value="-1,-1,0,0" />
+                                <Setter Property="Panel.ZIndex" Value="1" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -168,8 +180,8 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="TabControl">
                         <DockPanel KeyboardNavigation.TabNavigation="Local">
-                            <Border DockPanel.Dock="Bottom" Background="{StaticResource ClassicChromeBrush}"
-                                    BorderBrush="#708298" BorderThickness="0,1,0,0" Padding="3,0,3,2">
+                            <Border DockPanel.Dock="Bottom" Background="{StaticResource ClassicToolbarBrush}"
+                                    BorderBrush="{StaticResource ClassicChromeBorderBrush}" BorderThickness="0,1,0,0" Padding="5,0,3,2">
                                 <TabPanel IsItemsHost="True" />
                             </Border>
                             <Border Background="White">
