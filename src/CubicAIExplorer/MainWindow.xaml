@@ -135,60 +135,112 @@
     </Window.InputBindings>
 
     <DockPanel>
-        <!-- Menu Bar -->
+        <!-- Menu bar: same menus, order and captions as the original; rewrite-only commands are slotted in beside their nearest relatives -->
         <Menu DockPanel.Dock="Top">
             <MenuItem Header="_File">
-                <MenuItem Header="_New Tab" InputGestureText="Ctrl+T" Command="{Binding NewTabCommand}" />
-                <MenuItem Header="_Undo Close Tab" InputGestureText="Ctrl+Shift+T" Command="{Binding UndoCloseTabCommand}" />
-                <MenuItem Header="_Close Tab" InputGestureText="Ctrl+W" Command="{Binding CloseTabCommand}" CommandParameter="{Binding ActiveTab}" />
-                <Separator />
-                <MenuItem Header="_Sessions" SubmenuOpened="SessionsMenu_SubmenuOpened">
-                    <MenuItem Header="_Save Current Session As..." Click="SaveCurrentSessionAs_Click" />
-                    <MenuItem Header="_Update Current Session"
-                              Command="{Binding UpdateCurrentNamedSessionCommand}" />
-                    <Separator />
-                    <MenuItem x:Name="LoadSessionMenuItem" Header="_Load Session" />
-                    <MenuItem x:Name="DeleteSessionMenuItem" Header="_Delete Session" />
-                    <Separator />
-                    <MenuItem x:Name="StartupSessionMenuItem" Header="_Startup Session" />
+                <MenuItem Header="_Add Tab" InputGestureText="Ctrl+T" Command="{Binding NewTabCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/tab-add.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="File _Search" InputGestureText="Ctrl+F" Command="{Binding SearchInFolderCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/find.png" Width="16" Height="16" /></MenuItem.Icon>
                 </MenuItem>
                 <Separator />
-                <MenuItem Header="Open in New _Window" Command="{Binding OpenInNewWindowCommand}" />
-                <MenuItem Header="Run as _Administrator" Command="{Binding RunAsAdministratorCommand}" />
+                <MenuItem Header="_Duplicate Tab" Click="DuplicateActiveTab_Click">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/tab-clone.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="_Close Tab" InputGestureText="Ctrl+W" Command="{Binding CloseTabCommand}" CommandParameter="{Binding ActiveTab}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/tab-close.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
                 <Separator />
-                <MenuItem Header="E_xit" InputGestureText="Alt+F4" Click="OnExitClick" />
+                <MenuItem Header="_Undo Tab Close" InputGestureText="Ctrl+Shift+T" Command="{Binding UndoCloseTabCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/tab-undo.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="_Back" InputGestureText="Alt+Left" Command="{Binding GoBackCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/back.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="_Forward" InputGestureText="Alt+Right" Command="{Binding GoForwardCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/next.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Folder U_p" InputGestureText="Backspace" Command="{Binding NavigateUpCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/folder_up.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="Open in New _Window" Command="{Binding OpenInNewWindowCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/new-window.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Run as Ad_ministrator" Command="{Binding RunAsAdministratorCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/admin.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="E_xit" InputGestureText="Alt+F4" Click="OnExitClick">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/exit.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
             </MenuItem>
             <MenuItem Header="_Edit">
-                <MenuItem Header="_Copy" InputGestureText="Ctrl+C" Command="{Binding CopyCommand}" />
-                <MenuItem Header="Cu_t" InputGestureText="Ctrl+X" Command="{Binding CutCommand}" />
-                <MenuItem Header="_Paste" InputGestureText="Ctrl+V" Command="{Binding PasteCommand}" />
-                <MenuItem Header="_Duplicate" InputGestureText="Ctrl+D" Command="{Binding CurrentPaneFileList.DuplicateCommand}" />
-                <MenuItem Header="Copy _Path" InputGestureText="Ctrl+R">
+                <MenuItem Header="_Copy" InputGestureText="Ctrl+C" Command="{Binding CopyCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/copy.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Cu_t" InputGestureText="Ctrl+X" Command="{Binding CutCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/cut.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="_Paste" InputGestureText="Ctrl+V" Command="{Binding PasteCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/paste.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="D_uplicate" InputGestureText="Ctrl+D" Command="{Binding CurrentPaneFileList.DuplicateCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/duplicate.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Copy Pat_h" InputGestureText="Ctrl+R">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/copy-path.png" Width="16" Height="16" /></MenuItem.Icon>
                     <MenuItem Header="Full _Path" Command="{Binding CurrentPaneFileList.CopyPathCommand}" />
                     <MenuItem Header="_Name Only" Command="{Binding CurrentPaneFileList.CopyNameCommand}" />
                 </MenuItem>
                 <Separator />
-                <MenuItem Header="_Delete" InputGestureText="Del" Command="{Binding DeleteCommand}" />
-                <MenuItem Header="_Rename" InputGestureText="F2" Command="{Binding RenameCommand}" />
+                <MenuItem Header="_Delete" InputGestureText="Del" Command="{Binding DeleteCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/delete.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="{Binding ActiveUndoDescription}" InputGestureText="Ctrl+Z" Command="{Binding UndoCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/undo.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="{Binding ActiveRedoDescription}" InputGestureText="Ctrl+Y" Command="{Binding RedoCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/redo.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
                 <Separator />
-                <MenuItem Header="{Binding ActiveUndoDescription}" InputGestureText="Ctrl+Z" Command="{Binding UndoCommand}" />
+                <MenuItem Header="_Rename" InputGestureText="F2" Command="{Binding RenameCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/rename.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
                 <Separator />
-                <MenuItem x:Name="EditNewMenuItem" Header="_New" SubmenuOpened="EditNewMenuItem_SubmenuOpened" />
+                <MenuItem x:Name="EditNewMenuItem" Header="_New" SubmenuOpened="EditNewMenuItem_SubmenuOpened">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/new.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="New _Folder" InputGestureText="Ctrl+N" Command="{Binding NewFolderCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/new-folder.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <Separator />
                 <MenuItem Header="Create _Symbolic Link" Command="{Binding CurrentPaneFileList.CreateSymbolicLinkCommand}" />
                 <Separator />
-                <MenuItem Header="_Select All" InputGestureText="Ctrl+A" Command="{Binding SelectAllCommand}" />
-                <MenuItem Header="_Invert Selection" InputGestureText="Ctrl+Shift+A" Command="{Binding CurrentPaneFileList.InvertSelectionCommand}" />
+                <MenuItem Header="Select _All" InputGestureText="Ctrl+A" Command="{Binding SelectAllCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/select_all.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="_Invert Selection" InputGestureText="Ctrl+Shift+A" Command="{Binding CurrentPaneFileList.InvertSelectionCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/invert_selection.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
                 <Separator />
-                <MenuItem Header="Clear History" Command="{Binding ClearHistoryCommand}" />
+                <MenuItem Header="Clear Undo History" Command="{Binding ClearHistoryCommand}" />
                 <Separator />
-                <MenuItem Header="_Properties..." InputGestureText="Alt+Enter" Command="{Binding ShowPropertiesCommand}" />
+                <MenuItem Header="P_roperties..." InputGestureText="Alt+Enter" Command="{Binding ShowPropertiesCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/file_properties.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
             </MenuItem>
             <MenuItem x:Name="ViewMenuItem" Header="_View" SubmenuOpened="ViewMenu_SubmenuOpened">
-                <MenuItem Header="_Details" Click="ViewMode_Details_Click" />
-                <MenuItem Header="_List" Click="ViewMode_List_Click" />
-                <MenuItem Header="_Tiles" Click="ViewMode_Tiles_Click" />
-                <Separator />
+                <MenuItem Header="_View Style">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/iconstyle_thumb.png" Width="16" Height="16" /></MenuItem.Icon>
+                    <MenuItem Header="_List" x:Name="ViewStyleListMenuItem" IsCheckable="True" Click="ViewMode_List_Click" />
+                    <MenuItem Header="_Details" x:Name="ViewStyleDetailsMenuItem" IsCheckable="True" Click="ViewMode_Details_Click" />
+                    <MenuItem Header="_Tiles" x:Name="ViewStyleTilesMenuItem" IsCheckable="True" Click="ViewMode_Tiles_Click" />
+                </MenuItem>
                 <MenuItem Header="Group _By">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/groupby.png" Width="16" Height="16" /></MenuItem.Icon>
                     <MenuItem x:Name="GroupByNoneMenuItem" Header="_None" IsCheckable="True" Click="GroupByNone_Click" />
                     <MenuItem x:Name="GroupByNameMenuItem" Header="_Name" IsCheckable="True" Click="GroupByName_Click" />
                     <MenuItem x:Name="GroupByTypeMenuItem" Header="_Type" IsCheckable="True" Click="GroupByType_Click" />
@@ -229,25 +281,28 @@
                     <MenuItem Header="Auto Size Visible Columns" Click="AutoSizeVisibleColumns_Click" />
                     <MenuItem Header="_Reset Columns" Click="ResetDetailsColumns_Click" />
                 </MenuItem>
-                <Separator />
-                <MenuItem Header="_Toolbars">
-                    <MenuItem Header="_Toolbar" IsCheckable="True" IsChecked="{Binding IsToolbarVisible}" />
-                    <MenuItem Header="_Address Bar" IsCheckable="True" IsChecked="{Binding IsAddressBarVisible}" />
-                    <MenuItem Header="_Status Bar" IsCheckable="True" IsChecked="{Binding IsStatusBarVisible}" />
-                    <Separator />
-                    <MenuItem Header="_Drives" IsCheckable="True" IsChecked="{Binding IsDrivesVisible}" />
-                    <MenuItem Header="_Tabs" IsCheckable="True" IsChecked="{Binding IsTabsVisible}" />
-                    <Separator />
-                    <MenuItem Header="_Recent Folders" IsCheckable="True" IsChecked="{Binding IsRecentFoldersVisible}" />
-                    <MenuItem Header="_Folders" IsCheckable="True" IsChecked="{Binding IsFoldersVisible}" />
-                    <MenuItem Header="_Bookmarks" IsCheckable="True" IsChecked="{Binding IsBookmarksVisible}" />
-                    <MenuItem Header="Bookmarks _Bar" IsCheckable="True" IsChecked="{Binding IsBookmarksBarVisible}" />
-                    <MenuItem Header="_Saved Searches" IsCheckable="True" IsChecked="{Binding IsSavedSearchesVisible}" />
-                    <MenuItem Header="_Drop Stack" IsCheckable="True" IsChecked="{Binding IsDropStackVisible}" />
+                <MenuItem Header="Show _Hidden Files" IsCheckable="True" IsChecked="{Binding CurrentPaneFileList.ShowHiddenFiles}">
                 </MenuItem>
                 <Separator />
-                <MenuItem Header="_Search in Folder..." InputGestureText="Ctrl+E"
-                          Command="{Binding SearchInFolderCommand}" />
+                <MenuItem Header="_Toolbars">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/toolbars.png" Width="16" Height="16" /></MenuItem.Icon>
+                    <MenuItem Header="_Navigation and Edit" IsCheckable="True" IsChecked="{Binding IsToolbarVisible}" />
+                    <MenuItem Header="_Address Bar" IsCheckable="True" IsChecked="{Binding IsAddressBarVisible}" />
+                    <MenuItem Header="_Drives" IsCheckable="True" IsChecked="{Binding IsDrivesVisible}" />
+                    <MenuItem Header="_Bookmarks" IsCheckable="True" IsChecked="{Binding IsBookmarksBarVisible}" />
+                    <MenuItem Header="_Tabs" IsCheckable="True" IsChecked="{Binding IsTabsVisible}" />
+                </MenuItem>
+                <MenuItem Header="_Panels">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/panel.png" Width="16" Height="16" /></MenuItem.Icon>
+                    <MenuItem Header="_Folders" InputGestureText="Ctrl+1" IsCheckable="True" IsChecked="{Binding IsFoldersVisible}" />
+                    <MenuItem Header="_Bookmarks" InputGestureText="Ctrl+2" IsCheckable="True" IsChecked="{Binding IsBookmarksVisible}" />
+                    <MenuItem Header="_Quickview" InputGestureText="Ctrl+3" IsChecked="{Binding IsPreviewVisible, Mode=OneWay}" Command="{Binding TogglePreviewCommand}" />
+                    <MenuItem Header="_Stack" InputGestureText="Ctrl+5" IsCheckable="True" IsChecked="{Binding IsDropStackVisible}" />
+                    <Separator />
+                    <MenuItem Header="_Recent Folders" IsCheckable="True" IsChecked="{Binding IsRecentFoldersVisible}" />
+                    <MenuItem Header="Saved _Searches" IsCheckable="True" IsChecked="{Binding IsSavedSearchesVisible}" />
+                </MenuItem>
+                <MenuItem Header="Status _Bar" IsCheckable="True" IsChecked="{Binding IsStatusBarVisible}" />
                 <Separator />
                 <MenuItem x:Name="LayoutsMenuItem" Header="_Layouts" SubmenuOpened="LayoutsMenu_SubmenuOpened">
                     <MenuItem Header="_Save Layout As..." Click="SaveCurrentLayoutAs_Click" />
@@ -255,21 +310,28 @@
                     <Separator />
                 </MenuItem>
                 <Separator />
-                <MenuItem Header="Dual _Pane" InputGestureText="F6" IsCheckable="True"
-                          IsChecked="{Binding IsDualPaneMode}"
-                          Command="{Binding ToggleDualPaneCommand}" />
-                <MenuItem Header="_Preview Panel" InputGestureText="F7" IsCheckable="True"
-                          IsChecked="{Binding IsPreviewVisible}"
-                          Command="{Binding TogglePreviewCommand}" />
-                <Separator />
-                <MenuItem Header="Show _Hidden Files" IsCheckable="True"
-                          IsChecked="{Binding CurrentPaneFileList.ShowHiddenFiles}" />
+                <MenuItem Header="D_ual Pane" InputGestureText="F6" IsChecked="{Binding IsDualPaneMode, Mode=OneWay}" Command="{Binding ToggleDualPaneCommand}" />
+                <MenuItem Header="_Fullscreen" InputGestureText="F11" Click="Fullscreen_Click">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/fullscreen.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
             </MenuItem>
-            <MenuItem Header="_Bookmarks">
-                <MenuItem Header="_Add Current" Command="{Binding AddBookmarkCommand}" />
-                <Separator />
+            <MenuItem x:Name="BookmarksMenuItem" Header="_Bookmarks" SubmenuOpened="BookmarksMenu_SubmenuOpened">
+                <MenuItem Header="_Add Bookmark" InputGestureText="Ctrl+B" Command="{Binding AddBookmarkCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/book.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="_Import..." Click="ImportBookmarks_Click" />
                 <MenuItem Header="_Export..." Click="ExportBookmarks_Click" />
+                <Separator x:Name="BookmarksMenuListSeparator" />
+            </MenuItem>
+            <MenuItem Header="_Sessions" SubmenuOpened="SessionsMenu_SubmenuOpened">
+                <MenuItem Header="_Save Current Session As..." Click="SaveCurrentSessionAs_Click" />
+                <MenuItem Header="_Update Current Session"
+                          Command="{Binding UpdateCurrentNamedSessionCommand}" />
+                <Separator />
+                <MenuItem x:Name="LoadSessionMenuItem" Header="_Load Session" />
+                <MenuItem x:Name="DeleteSessionMenuItem" Header="_Delete Session" />
+                <Separator />
+                <MenuItem x:Name="StartupSessionMenuItem" Header="_Startup Session" />
             </MenuItem>
             <MenuItem x:Name="ToolsMenuItem" Header="_Tools">
                 <MenuItem Header="_Split File..." Command="{Binding OpenSplitFileToolCommand}" />
@@ -278,12 +340,18 @@
                 <Separator />
                 <MenuItem x:Name="ExternalToolsMenuItem" Header="E_xternal Tools" SubmenuOpened="ExternalToolsMenu_SubmenuOpened" />
                 <Separator />
-                <MenuItem Header="Empty _Recycle Bin..." Click="EmptyRecycleBin_Click" />
+                <MenuItem Header="Empty _Recycle Bin..." Click="EmptyRecycleBin_Click">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/trash_empty.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
                 <Separator />
-                <MenuItem Header="_Preferences..." Command="{Binding OpenPreferencesCommand}" />
+                <MenuItem Header="_Options..." Command="{Binding OpenPreferencesCommand}">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/options.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
             </MenuItem>
             <MenuItem Header="_Help">
-                <MenuItem Header="_About CubicAI Explorer" Click="OnAboutClick" />
+                <MenuItem Header="_About..." Click="OnAboutClick">
+                    <MenuItem.Icon><Image Source="Resources/Toolbar/16/info.png" Width="16" Height="16" /></MenuItem.Icon>
+                </MenuItem>
             </MenuItem>
         </Menu>
 

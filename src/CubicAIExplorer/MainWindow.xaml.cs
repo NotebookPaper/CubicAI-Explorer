@@ -1498,7 +1498,71 @@ public partial class MainWindow : Window
         GroupBySizeMenuItem.IsChecked = fileList.GroupByMode == FileListGroupMode.Size;
         GroupByDateMenuItem.IsChecked = fileList.GroupByMode == FileListGroupMode.DateModified;
         ManualSortingMenuItem.IsChecked = fileList.SortMode == FileListSortMode.Manual;
+        ViewStyleListMenuItem.IsChecked = fileList.ViewMode == "List";
+        ViewStyleDetailsMenuItem.IsChecked = fileList.ViewMode == "Details";
+        ViewStyleTilesMenuItem.IsChecked = fileList.ViewMode == "Tiles";
     }
+
+    private void Fullscreen_Click(object sender, RoutedEventArgs e) => ToggleFullscreen();
+
+    private void DuplicateActiveTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.ActiveTab != null)
+            ViewModel.DuplicateTab(ViewModel.ActiveTab);
+    }
+
+    // The Bookmarks menu lists the bookmark tree below its fixed commands, like the
+    // original: categories become submenus with "Open All in Tabs" on top.
+    private void BookmarksMenu_SubmenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, BookmarksMenuItem))
+            return;
+
+        var items = BookmarksMenuItem.Items;
+        var fixedCount = items.IndexOf(BookmarksMenuListSeparator) + 1;
+        while (items.Count > fixedCount)
+            items.RemoveAt(items.Count - 1);
+
+        BookmarksMenuListSeparator.Visibility = ViewModel.Bookmarks.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var bookmark in ViewModel.Bookmarks)
+            items.Add(CreateBookmarkMenuItem(bookmark));
+    }
+
+    private MenuItem CreateBookmarkMenuItem(BookmarkItem bookmark)
+    {
+        var item = new MenuItem
+        {
+            // Bookmark names are literal text, not access-key markup.
+            Header = new TextBlock { Text = bookmark.Name },
+            Icon = new Image
+            {
+                Width = 16,
+                Height = 16,
+                Source = BookmarkIconConverter.Convert(bookmark, typeof(ImageSource), null!, System.Globalization.CultureInfo.CurrentCulture) as ImageSource
+            }
+        };
+
+        if (bookmark.IsFolder)
+        {
+            var openAll = new MenuItem { Header = "Open All in Tabs" };
+            openAll.Click += (_, _) => ViewModel.OpenAllInTabsCommand.Execute(bookmark);
+            item.Items.Add(openAll);
+
+            if (bookmark.Children.Count > 0)
+                item.Items.Add(new Separator());
+
+            foreach (var child in bookmark.Children)
+                item.Items.Add(CreateBookmarkMenuItem(child));
+        }
+        else
+        {
+            item.Click += (_, _) => ViewModel.OpenBookmarkCommand.Execute(bookmark);
+        }
+
+        return item;
+    }
+
+    private IValueConverter BookmarkIconConverter => (IValueConverter)FindResource("ShellIconConverter");
 
     private void GroupByNone_Click(object sender, RoutedEventArgs e) => SetGroupByMode(FileListGroupMode.None);
     private void GroupByName_Click(object sender, RoutedEventArgs e) => SetGroupByMode(FileListGroupMode.Name);

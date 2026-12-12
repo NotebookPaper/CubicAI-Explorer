@@ -3640,7 +3640,7 @@ internal static class Program
         Assert(main.Contains("BookmarksBar_Drop"), "Bookmarks bar drop handler should be wired.");
         Assert(main.Contains("BookmarkBarButton_Click"), "Bookmarks bar click handler should be wired.");
         Assert(mainCs.Contains("BookmarkBarRename_Click"), "Bookmarks bar context menu handlers should be implemented.");
-        Assert(main.Contains("Header=\"_Drop Stack\""), "View menu should expose the Drop Stack toggle.");
+        Assert(main.Contains("Header=\"_Stack\""), "View > Panels should expose the Stack toggle.");
         Assert(main.Contains("IsDropStackVisible"), "Drop Stack visibility should be bound.");
         Assert(main.Contains("DropStack_Drop"), "Drop Stack drop handler should be wired.");
         Assert(main.Contains("DropStackList"), "Drop Stack list should exist.");
