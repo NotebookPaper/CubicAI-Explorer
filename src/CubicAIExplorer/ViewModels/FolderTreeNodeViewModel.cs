@@ -19,6 +19,10 @@ public partial class FolderTreeNodeViewModel : ObservableObject
     // Shown with an expander although nobody has looked yet whether there are sub-folders.
     private bool _expanderUnchecked;
 
+    // Collapsed (or under a collapsed folder, or dropped from the tree): nobody sees the
+    // children, so their checks wait until the node is expanded again.
+    private bool _expanderChecksStopped;
+
     // Time the first listing may spend finding out which children have sub-folders. On a local
     // disk every child is checked well within it; on a network share (one or more round trips
     // per child) the rest is checked in the background after the children are already shown.
@@ -58,9 +62,45 @@ public partial class FolderTreeNodeViewModel : ObservableObject
 
     partial void OnIsExpandedChanged(bool value)
     {
-        if (value && !_hasLoadedChildren)
+        if (!value)
         {
+            StopExpanderChecks();
+        }
+        else if (!_hasLoadedChildren)
+        {
+            _expanderChecksStopped = false;
             _ = LoadChildrenAsync();
+        }
+        else
+        {
+            ResumeExpanderChecks();
+        }
+    }
+
+    /// <summary>
+    /// Stops the background sub-folder checks of this node and everything below it; a check
+    /// already on its way to the disk finishes, no new one starts. Expanding the node again
+    /// checks what is left.
+    /// </summary>
+    public void StopExpanderChecks()
+    {
+        _expanderChecksStopped = true;
+        _childListVersion++;
+        foreach (var child in Children)
+        {
+            if (child._hasLoadedChildren)
+                child.StopExpanderChecks();
+        }
+    }
+
+    private void ResumeExpanderChecks()
+    {
+        _expanderChecksStopped = false;
+        _ = CheckExpandersAsync(++_childListVersion);
+        foreach (var child in Children)
+        {
+            if (child.IsExpanded && child._hasLoadedChildren)
+                child.ResumeExpanderChecks();
         }
     }
 
@@ -164,6 +204,9 @@ public partial class FolderTreeNodeViewModel : ObservableObject
     // ends up exactly as if every child had been checked before it was shown.
     private async Task CheckExpandersAsync(int version)
     {
+        if (_expanderChecksStopped)
+            return;
+
         var nodes = Children.Where(static c => c._expanderUnchecked).ToList();
         if (nodes.Count == 0)
             return;
@@ -178,7 +221,8 @@ public partial class FolderTreeNodeViewModel : ObservableObject
                     .Select(node => _fileSystemService.HasSubDirectories(node.FullPath, showHidden))
                     .ToArray());
 
-                // The child list was reloaded meanwhile; that reload does its own checks.
+                // The child list was reloaded meanwhile (that reload does its own checks), or
+                // the node was collapsed (expanding it again checks the rest).
                 if (version != _childListVersion)
                     return;
 

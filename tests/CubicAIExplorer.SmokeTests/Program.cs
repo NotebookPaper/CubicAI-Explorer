@@ -177,6 +177,7 @@ internal static class Program
             Run("big folder: folder tree expansion", failures, () => TestBigFolderTreeExpansion(tempRoot));
             Run("folder tree shows children before slow sub-folder checks finish", failures, () => TestFolderTreeSlowExpanderChecks(tempRoot));
             Run("folder tree: a reload during the sub-folder checks still checks every child", failures, () => TestFolderTreeReloadDuringExpanderChecks(tempRoot));
+            Run("folder tree: collapsing stops the sub-folder checks, expanding resumes them", failures, () => TestFolderTreeCollapseStopsExpanderChecks(tempRoot));
             Run("big folder: Details / List / Tiles only build the rows in view", failures, () => TestBigFolderViewsVirtualized(tempRoot));
         }
         finally
@@ -5172,6 +5173,34 @@ internal static class Program
         Assert(Settled(), "Children kept by a reload should still lose their expander once checked.");
         Assert(node.Children[0].Children.Count == 1 && node.Children[^1].Children.Count == 1,
             "Folders with sub-folders should keep their expander.");
+    }
+
+    private static void TestFolderTreeCollapseStopsExpanderChecks(string root)
+    {
+        const int childCount = 300;
+        var (node, fs) = CreateSlowTree(root, "slow_tree_collapse", childCount);
+        int Expanders() => node.Children.Count(static c => c.Children.Count > 0);
+
+        Task.Run(node.LoadChildrenAsync).GetAwaiter().GetResult();
+        Task.Run(() =>
+        {
+            node.IsExpanded = true;
+            node.IsExpanded = false;
+        }).GetAwaiter().GetResult();
+
+        // The checks already on their way finish; no further ones may start.
+        Thread.Sleep(1000);
+        var checkedWhenQuiet = Volatile.Read(ref fs.HasSubDirectoriesCallCount);
+        var expandersWhenQuiet = Expanders();
+        Thread.Sleep(500);
+        Assert(Volatile.Read(ref fs.HasSubDirectoriesCallCount) == checkedWhenQuiet,
+            "No sub-folder checks should run for a collapsed folder.");
+        Assert(expandersWhenQuiet > 2,
+            $"Collapsing should have stopped the checks before all {childCount} children were done.");
+
+        Task.Run(() => node.IsExpanded = true).GetAwaiter().GetResult();
+        WaitFor(() => Expanders() == 2, 60000);
+        Assert(Expanders() == 2, "Expanding the folder again should check the children that were left.");
     }
 
     private static void TestBigFolderViewsVirtualized(string root)
