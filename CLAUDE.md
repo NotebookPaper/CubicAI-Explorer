@@ -69,6 +69,9 @@ src/CubicAIExplorer/
     TabViewModel.cs          # Per-tab VM, owns tree + file list
     FileListViewModel.cs     # File listing, sorting, commands
     FolderTreeNodeViewModel.cs # Folder tree node (lazy-loading)
+    RangeObservableCollection.cs # ObservableCollection with a one-Reset ReplaceAll (file list)
+  Controls/
+    VirtualizingWrapPanel.cs   # Tiles items panel: only builds the rows in view
   Converters/
     FileSizeConverter.cs     # Bytes to human-readable
     ShellIconConverter.cs    # Real shell icons via SHGetFileInfo
@@ -104,6 +107,13 @@ App.xaml.cs creates services
 - Prefer `BitmapSource.Freeze()` for any images used cross-thread
 - Name collisions in file operations use numeric suffix: `file (2).txt`
 - Delete operations use Recycle Bin by default (`Microsoft.VisualBasic.FileIO.FileSystem`)
+
+### Big folders / network shares
+- A listing must not touch the disk per item: on a share every access is a network round trip. Type names come
+  from `ShellFileInfoHelper.GetListingTypeName` (cached per extension), ordinary folders share one icon
+  (`GetIcon(..., plainFolder:)`, decided from the attributes the listing already returned)
+- Fill `FileListViewModel.Items` with `ReplaceAll` (one Reset), never `Add` in a loop
+- Background and the list of what is still per-item: `docs/fidelity-review.md`, "Network big-folder speed"
 
 ## Current State
 

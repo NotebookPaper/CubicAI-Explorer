@@ -5157,6 +5157,11 @@ internal static class Program
             int RealizedRows() => Enumerable.Range(0, listView.Items.Count)
                 .Count(i => listView.ItemContainerGenerator.ContainerFromIndex(i) != null);
 
+            // Let the first layout (and the folder tree's sync to this folder) settle before timing.
+            PumpDispatcher();
+            window.UpdateLayout();
+            PumpDispatcher();
+
             var timings = new List<string>();
             foreach (var mode in new[] { "List", "Details", "Tiles" })
             {
