@@ -142,7 +142,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
     public bool IsFileOperationQueueBusy => _fileOperationQueueService.IsBusy;
     public string FileOperationQueueStatus => _fileOperationQueueService.StatusText;
-    public ObservableCollection<FileSystemItem> Items { get; } = [];
+    public RangeObservableCollection<FileSystemItem> Items { get; } = [];
     public ObservableCollection<FileSystemItem> SelectedItems { get; } = [];
     public ObservableCollection<string> FilterHistory { get; } = [];
     public IReadOnlyList<NameMatchMode> AvailableMatchModes { get; } = Enum.GetValues<NameMatchMode>();
@@ -1033,10 +1033,8 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
     private void ApplySearchResults(List<FileSystemItem> results, SearchCriteria criteria)
     {
-        Items.Clear();
         _allItems = results;
-        foreach (var item in results)
-            Items.Add(item);
+        Items.ReplaceAll(results);
 
         ItemCount = Items.Count;
         IsShowingSearchResults = true;
@@ -1093,7 +1091,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                             Extension = file.Extension,
                             DateModified = file.LastWriteTime,
                             DateCreated = file.CreationTime,
-                            ShellTypeName = ShellFileInfoHelper.TryGetTypeName(file.FullName, FileSystemItemType.File) ?? string.Empty,
+                            ShellTypeName = ShellFileInfoHelper.GetListingTypeName(file.FullName, FileSystemItemType.File, file.Attributes) ?? string.Empty,
                             Attributes = file.Attributes
                         });
                     }
@@ -1118,7 +1116,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                             ItemType = FileSystemItemType.Directory,
                             DateModified = dir.LastWriteTime,
                             DateCreated = dir.CreationTime,
-                            ShellTypeName = ShellFileInfoHelper.TryGetTypeName(dir.FullName, FileSystemItemType.Directory) ?? string.Empty,
+                            ShellTypeName = ShellFileInfoHelper.GetListingTypeName(dir.FullName, FileSystemItemType.Directory, dir.Attributes) ?? string.Empty,
                             Attributes = dir.Attributes
                         });
                     }
@@ -1309,7 +1307,6 @@ public partial class FileListViewModel : ObservableObject, IDisposable
     {
         RefreshExtensionFilters();
 
-        Items.Clear();
         var filtered = string.IsNullOrWhiteSpace(FilterText)
             ? _allItems
             : _allItems.Where(i => IsNameMatch(i.Name, FilterText, FilterMatchMode)).ToList();
@@ -1328,8 +1325,8 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
         filtered = GetPresentedItems(filtered);
 
-        foreach (var item in filtered)
-            Items.Add(item);
+        // One reset for the whole list instead of one change notification per item.
+        Items.ReplaceAll(filtered);
 
         ItemCount = Items.Count;
         UpdateSelectionStatus();

@@ -1536,6 +1536,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void LoadDrives()
     {
         Drives.Clear();
+        foreach (var root in FolderTreeRoots)
+            root.StopExpanderChecks();
         FolderTreeRoots.Clear();
         var drives = _fileSystemService.GetDrives();
         foreach (var drive in drives)

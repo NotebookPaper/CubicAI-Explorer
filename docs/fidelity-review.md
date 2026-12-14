@@ -201,6 +201,56 @@ Needs a Windows test (pass 4) — all of it is XAML that only the build has seen
 - **Status bar**: 25px, grey dividers visible, resize grip in the corner and nothing drawn underneath it; the
   grip disappears when maximized / fullscreen.
 - **First run**: with no `settings.json` the window opens at 916x669 with a 241px left column.
+- **Big folder on a network share (speed pass, 2026-12-14 — see "Network big-folder speed" below)**: the point
+  of the pass, and none of it could be timed here. With a build from before `229d9e0` and one from after, open a
+  share folder holding ~1000 sub-folders (UNC path and mapped letter) and compare, in each of **Details, List and
+  Tiles**: time until the list shows, scrolling top to bottom, clicking a column header to re-sort, typing in the
+  Filters box, F5. Then the tree: click the folder's + box in the Folders panel (children should appear at once;
+  on a slow link some expanders disappear a moment later as the folders without sub-folders are found) and browse
+  into the folder so the tree expands it by itself.
+- **Nothing should look different (speed pass)**: the Item type column reads the same as before for folders, files
+  with and without extension, `.exe`, `.lnk`, `.zip`; folder icons are unchanged, including folders with their own
+  icon (Documents, Downloads, a OneDrive folder, any folder with a `desktop.ini` icon — those are read-only or
+  system folders and still looked up one by one) in the file list *and* the tree; sort order and folders-first are
+  unchanged; sorting or filtering still drops the selection as before; Backspace still selects the folder just left.
+- **Tiles (speed pass) — the riskiest change, a hand-written virtualizing panel that has never been run**: tiles
+  fill rows left to right and the list scrolls **vertically** (see the note below — the old panel may have shown
+  one endless row); resizing the window re-flows the columns; mouse wheel, scrollbar drag, PgUp/PgDn, Home/End and
+  the arrow keys all move sensibly and the focused tile stays visible; Ctrl+A and Shift+click
+  select across tiles that were never scrolled into view; Backspace out of a sub-folder scrolls to and selects
+  the folder just left; F2 rename on a tile still works;
+  View → Group By in Tiles still shows grouped tiles (old panel) and switching back to None works. If Tiles
+  misbehaves, the one-line way back is `<WrapPanel Orientation="Horizontal" />` in `TileItemsPanelTemplate`
+  (`App.xaml`).
+- **Smoke tests (speed pass)**: six new ones, names starting `big folder:` / `folder tree shows children`; they
+  build a 5000-folder + 2002-file temp folder once (a few seconds) and print `TIMING` lines — worth pasting back.
+  They compare every cached type name and the shared folder icon against the old per-item lookup, so a mismatch
+  there is a real "it looks different" finding, not a test bug.
+- **Review fixes (2026-12-14, `086af6c`..`bd9e9b1`; built only, the tree part also run on Linux against a fake slow
+  share)** — one check per fix:
+  - *Tiles scroll bar* (`086af6c`): scroll halfway down a big folder in Tiles, then click the current sort again
+    (Arrange By) or press F5 — the list jumps to the top **and the scroll bar thumb goes to the top with it**.
+  - *Tiles keyboard* (`17c4d91`): End, Home, Shift+End, Shift+Home, PgDn held down, and typing the first letters of a
+    name far down the list — the target tile is scrolled into view, focused and selected (Shift: the whole range).
+    Enter a sub-folder far down a big folder and press Backspace — the folder just left is selected and visible
+    even though the list was only just refilled. `BringIndexIntoView` now forces a layout (`UpdateLayout`) before
+    and after scrolling; if holding an arrow key in Tiles feels slower than in Details, that is where to look.
+  - *Junctions / mount points* (`801e363`): a junction (`mklink /J`), a folder symlink, a volume mounted in a folder
+    and a OneDrive folder show their real icon (shortcut overlay, drive icon) and type again, in the file list
+    and the tree; they are looked up one by one, as read-only / system folders are.
+  - *Tree, Show Hidden mid-check* (`761c55b`, `bd9e9b1`): expand the big share folder in the tree and, while expanders
+    are still disappearing, toggle Show Hidden Files — afterwards only folders with sub-folders have a + box
+    (before: the ones not reached yet kept a + for good). Toggling it when nothing is running should cause no
+    burst of network traffic for the folders already shown.
+  - *Tree, browse away mid-check* (`3d2e448`): expand the big share folder, then at once browse to another drive (the
+    branch collapses) — the checks stop after the batch in flight (at most 32 folders; watch the network in
+    Resource Monitor). Expand the folder again: the remaining + boxes sort themselves out. Same after Tools →
+    Map / Disconnect Network Drive, which rebuilds the tree.
+  - *Move* (`260bacb`): nothing to see — no code moves items in the list today.
+  - Three smoke tests were added or extended (`folder tree: a reload during ...`, `folder tree: collapsing
+    stops ...`, plain-folder attributes in `big folder: one icon lookup ...`); not run under Windows yet. The
+    two tree tests use 5 ms-per-check fake delays and fixed waits, so a failure on a very slow or very busy
+    machine may be timing — rerun before believing it.
 
 ## Pass 5 — second code review
 
@@ -253,6 +303,76 @@ Needs a Windows test (pass 5):
 - **Size header**: the `Size` caption sits at the right edge of its column, sort arrow included; the other
   captions stay left; resizing and reordering the Size column still work.
 - **Drive bar**: a dotted grip at the left end, drive buttons scroll beside it when the panel is narrow.
+
+## Network big-folder speed (2026-12-14)
+
+Report: a folder on a network drive holding ~1000 sub-folders opens very slowly; small folders are fine. There is
+no item limit; the cost was per item, and on a share every per-item disk access is one or more network round
+trips. Not a fidelity change — nothing is meant to look different — but it is on this branch, so it is recorded
+here. What was found, per suspect:
+
+| Where | What it cost per item | Fix | Commit |
+|-------|----------------------|-----|--------|
+| `FileSystemService.CreateItem` → `ShellFileInfoHelper.TryGetTypeName` (file list **and** every tree child, autocomplete, breadcrumb drop-down) | `File.Exists` + `Directory.Exists` + `SHGetFileInfo` on the real path, just for the Item type text | `GetListingTypeName`: the shell is asked once per extension, and once for "plain folder", with `SHGFI_USEFILEATTRIBUTES` (no disk access); cached for the session | `229d9e0` |
+| `GetDirectoryContents` | the folder was enumerated twice (folders, then files) | one `EnumerateFileSystemInfos` pass, folders still first | `229d9e0` |
+| `ShellIconService` folder icons — file list rows, every tile, **every tree node** | `Directory.Exists` + `SHGetFileInfo` on the folder, **on the UI thread**, cached per path (so never shared) | ordinary folders share one generic-folder cache entry and are not touched; the listing's attributes say which ones are ordinary | `2d8ccf8` |
+| `FolderTreeNodeViewModel.LoadChildEntries` | `HasSubDirectories` (an existence check plus a directory enumeration) for every child before any child was shown | 200 ms budget up front, the rest in the background four at a time after the children are shown; the existence check is gone | `8b86c1a` (+ `229d9e0`) |
+| `FileListViewModel.ApplyFilter` / `ApplySearchResults` | `Items.Clear()` then one `Add` — one `CollectionChanged` — per item, on every load, sort, refresh and filter keystroke | `RangeObservableCollection.ReplaceAll`: one Reset for the emptied list, one for the new content | `c6fec22` |
+| Tiles `ItemsPanel` | a plain `WrapPanel`: a container, template and 32px icon for every item | `Controls/VirtualizingWrapPanel` (own code, no package) builds the rows in view plus one above and below | `27d7de9` |
+
+How "nothing looks different" is kept:
+
+- **Type text**: a file's shell type name depends only on its extension, a folder's is the same for every plain
+  folder. Folders the shell may treat specially — it only reads `desktop.ini` in folders marked read-only or
+  system — and drives still go through the old per-path lookup. The smoke test compares all 7002 items.
+- **Icons**: file icons were already per extension (so `.exe` / `.lnk` / `.ico` files all showed the generic icon
+  of their type before, and still do — no per-file lookups were added). The same read-only/system rule decides
+  which folders keep the per-path lookup. A `FileSystemItem` / tree node whose attributes are unknown (0) goes the
+  old way. The smoke test compares the shared icon's pixels with the per-folder one.
+- **Selection**: a single Reset would have made WPF *keep* the selection across a sort or filter
+  (`Selector.LocateSelectedItems`); before, `Clear()` dropped it. `ReplaceAll` therefore raises a Reset for the
+  emptied list first. Keeping the selection across a sort is what the original does and would be a one-line
+  change (drop that first Reset) — left for David to decide.
+- **Tree expanders**: unchecked children start with an expander (Explorer does the same for network folders) and
+  lose it once found to have no sub-folders; the end state is the old one. On a local disk all children are
+  checked within the 200 ms, so nothing changes there.
+
+Things noticed and **not** changed:
+
+- **Tiles may have been a single row.** A `WrapPanel` inside the `ListView`'s `ScrollViewer` (horizontal bar
+  `Auto`) is measured with unlimited width, so it never wraps: the old Tiles view was very likely one long row
+  scrolled sideways. The new panel wraps at the viewport width and scrolls vertically, like the original's
+  `tiles.png`. Grouped Tiles still use the `WrapPanel` and will still show one row per group; setting
+  `ScrollViewer.HorizontalScrollBarVisibility="Disabled"` for Tiles would fix that too (not done blind).
+- **A grouped list is not virtualized** (WPF turns virtualization off under a `GroupStyle`): View → Group By on
+  a big folder builds every row. `VirtualizingPanel.IsVirtualizingWhenGrouping="True"` would fix it but changes
+  how grouped lists scroll, so it wants a look on Windows.
+- **The folder tree is not virtualized**: 1000 children are 1000 `TreeViewItem`s. Their data is cheap now, the
+  containers are not free. Turning virtualization on would break the centre-on-browse code, which walks realized
+  containers (`FindTreeViewItemByData`).
+- **Tree sync stops one level short after a jump**: `ExpandToPathAsync` sets `IsExpanded` (which starts the
+  load) and then awaits `LoadChildrenAsync`, which returns at once because a load is already running — so the
+  child is looked for among children that have not arrived. Browsing down one folder at a time hides it (the
+  parent is loaded by then); jumping to a deep path by address bar or bookmark leaves the tree expanded only
+  down to the first folder that was not loaded yet. Old behaviour, not touched; the fix is for
+  `LoadChildrenAsync` to hand back the running load's task.
+- Per navigation (not per item), still on the UI thread: `DirectoryExists` in `PrepareDirectoryLoad`,
+  `GetDisplayName` for the tab title (two existence checks + a shell call) and the address-bar icon
+  (`Directory.Exists` + a shell call). On a dead share each can block for the network timeout.
+- There is no folder change watcher (`FileSystemWatcher` is only used for the settings / bookmarks JSON), so no
+  reload storms.
+- The type-name and icon caches live for the session: a file association changed while the app runs shows the
+  old text / icon until restart (icons already behaved this way).
+- Invert Selection is O(n²) (`selected.Contains` per item, then one `SelectedItems.Add` each) — slow on
+  thousands of items, unrelated to opening a folder.
+
+Verified here: `dotnet build CubicAIExplorer.sln -p:EnableWindowsTargeting=true` after every commit, 0 warnings /
+0 errors. `RangeObservableCollection` and the new tree loading were also run on Linux in a scratch project against
+a fake file system (1000 children at 3 ms per check: shown after 0.2 s instead of 3 s, expanders settled after
+1 s, same final state). The WPF behaviour the panel and the Reset handling rely on was read in the dotnet/wpf
+8.0 sources (`VirtualizingPanel.OnItemsChangedInternal`, `Panel.ResetChildren`, `Selector.OnItemsChanged`,
+`ItemsControl.OnBringItemIntoView`, `ItemsPresenter` → `HookupScrollingComponents`). **Nothing was run under
+WPF, and no smoke test was run** — the Windows items are in "Needs a Windows test" above.
 
 ## Notes for whoever resumes this
 

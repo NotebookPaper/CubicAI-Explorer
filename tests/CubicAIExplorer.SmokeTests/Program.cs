@@ -171,9 +171,18 @@ internal static class Program
             Run("properties command", failures, () => TestPropertiesCommand(tempRoot));
             Run("bookmark properties sanitize invalid paths", failures, TestBookmarkPropertiesSanitizeInvalidPaths);
             Run("shell properties retrieval", failures, () => TestShellProperties(tempRoot));
+            Run("big folder: type names from the cache", failures, () => TestBigFolderTypeNames(tempRoot));
+            Run("big folder: one icon lookup for plain folders", failures, () => TestBigFolderIcons(tempRoot));
+            Run("big folder: list filled with one reset", failures, () => TestBigFolderSingleReset(tempRoot));
+            Run("big folder: folder tree expansion", failures, () => TestBigFolderTreeExpansion(tempRoot));
+            Run("folder tree shows children before slow sub-folder checks finish", failures, () => TestFolderTreeSlowExpanderChecks(tempRoot));
+            Run("folder tree: a reload during the sub-folder checks still checks every child", failures, () => TestFolderTreeReloadDuringExpanderChecks(tempRoot));
+            Run("folder tree: collapsing stops the sub-folder checks, expanding resumes them", failures, () => TestFolderTreeCollapseStopsExpanderChecks(tempRoot));
+            Run("big folder: Details / List / Tiles only build the rows in view", failures, () => TestBigFolderViewsVirtualized(tempRoot));
         }
         finally
         {
+            ReleaseBigFolder();
             TryDelete(tempRoot);
         }
 
@@ -4832,6 +4841,508 @@ internal static class Program
         });
     }
 
+    // --- Big-folder speed (network shares): 5000 sub-folders + 2000 files ---
+
+    private const int BigFolderSubfolderCount = 5000;
+    private static readonly string[] BigFolderExtensions = [".txt", ".jpg", ".exe", ".lnk", ".zip", ".cubicsmoke", ""];
+    private const int BigFolderFilesPerExtension = 286;
+    private static string? _bigFolder;
+
+    // Built once and shared by the big-folder tests (they only read it).
+    private static string GetBigFolder(string root)
+    {
+        if (_bigFolder != null)
+            return _bigFolder;
+
+        var folder = CreateCleanSubdir(root, "big_folder");
+        for (var i = 0; i < BigFolderSubfolderCount; i++)
+            Directory.CreateDirectory(Path.Combine(folder, $"Folder {i:D4}"));
+
+        // Sub-folders of a few children, for the folder tree's "has sub-folders" check.
+        Directory.CreateDirectory(Path.Combine(folder, "Folder 0000", "child"));
+        Directory.CreateDirectory(Path.Combine(folder, "Folder 0007", "child"));
+        File.WriteAllText(Path.Combine(folder, "Folder 0001", "only a file.txt"), "x");
+
+        // A read-only folder is one the shell may give its own icon/type (desktop.ini).
+        new DirectoryInfo(Path.Combine(folder, "Folder 0002")).Attributes |= FileAttributes.ReadOnly;
+
+        foreach (var extension in BigFolderExtensions)
+        {
+            for (var i = 0; i < BigFolderFilesPerExtension; i++)
+                File.WriteAllText(Path.Combine(folder, $"file {i:D3}{extension}"), "x");
+        }
+
+        return _bigFolder = folder;
+    }
+
+    // A read-only folder cannot be deleted with the rest of the temp tree.
+    private static void ReleaseBigFolder()
+    {
+        try
+        {
+            if (_bigFolder != null)
+                new DirectoryInfo(Path.Combine(_bigFolder, "Folder 0002")).Attributes &= ~FileAttributes.ReadOnly;
+        }
+        catch
+        {
+            // ignore cleanup failures in temp paths
+        }
+    }
+
+    private static void TestBigFolderTypeNames(string root)
+    {
+        var folder = GetBigFolder(root);
+        var fs = new FileSystemService();
+        var expectedCount = BigFolderSubfolderCount + BigFolderExtensions.Length * BigFolderFilesPerExtension;
+
+        var lookupsBefore = ShellFileInfoHelper.TypeNameShellLookups;
+        var listTimer = System.Diagnostics.Stopwatch.StartNew();
+        var items = fs.GetDirectoryContents(folder);
+        listTimer.Stop();
+        var lookups = ShellFileInfoHelper.TypeNameShellLookups - lookupsBefore;
+
+        Assert(items.Count == expectedCount, $"Expected {expectedCount} items, got {items.Count}.");
+        Assert(items.Take(BigFolderSubfolderCount).All(static i => i.ItemType == FileSystemItemType.Directory)
+            && items.Skip(BigFolderSubfolderCount).All(static i => i.ItemType == FileSystemItemType.File),
+            "Folders should still be listed before files.");
+
+        // One shell call per extension, one for plain folders, one for the read-only folder.
+        Assert(lookups <= BigFolderExtensions.Length + 2,
+            $"Listing {items.Count} items should need at most {BigFolderExtensions.Length + 2} shell type lookups, made {lookups}.");
+
+        lookupsBefore = ShellFileInfoHelper.TypeNameShellLookups;
+        fs.GetDirectoryContents(folder);
+        Assert(ShellFileInfoHelper.TypeNameShellLookups - lookupsBefore <= 1,
+            "A second listing should take every type name from the cache (bar the read-only folder).");
+
+        // The shown text must be exactly what the old per-item lookup returned.
+        var perItemTimer = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var item in items)
+        {
+            var perItem = ShellFileInfoHelper.TryGetTypeName(item.FullPath, item.ItemType) ?? string.Empty;
+            Assert(string.Equals(item.ShellTypeName, perItem, StringComparison.Ordinal),
+                $"Type of '{item.Name}' changed: cached '{item.ShellTypeName}', per-item lookup '{perItem}'.");
+        }
+        perItemTimer.Stop();
+
+        Console.WriteLine($"  TIMING big folder ({items.Count} items): listing with cached type names "
+            + $"{listTimer.ElapsedMilliseconds} ms ({lookups} shell lookups); "
+            + $"the old per-item type lookups alone {perItemTimer.ElapsedMilliseconds} ms");
+    }
+
+    private static void TestBigFolderIcons(string root)
+    {
+        var folder = GetBigFolder(root);
+        var items = new FileSystemService().GetDirectoryContents(folder);
+        var folders = items.Where(static i => i.ItemType == FileSystemItemType.Directory).ToList();
+        var readOnlyFolder = folders.Single(static i => i.Name == "Folder 0002");
+        Assert(!ShellFileInfoHelper.IsPlainFolder(readOnlyFolder.Attributes), "A read-only folder may have its own icon.");
+        Assert(!ShellFileInfoHelper.IsPlainFolder(default), "Unknown attributes must not be taken for a plain folder.");
+        Assert(!ShellFileInfoHelper.IsPlainFolder(FileAttributes.Directory | FileAttributes.ReparsePoint),
+            "A junction or mount point has its own icon and type.");
+        Assert(ShellFileInfoHelper.IsPlainFolder(FileAttributes.Directory | FileAttributes.Hidden | FileAttributes.Archive),
+            "Hidden or archive bits do not give a folder its own icon.");
+        Assert(ShellFileInfoHelper.IsPlainFolder(folders[0].Attributes), "An ordinary folder should be recognised from its attributes.");
+
+        // What the list and the tree do per row, through the converter.
+        var service = new ShellIconService();
+        var previousService = ShellIconConverter.IconService;
+        ShellIconConverter.IconService = service;
+        try
+        {
+            var converter = new ShellIconConverter();
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            foreach (var item in items)
+                Assert(converter.Convert(item, typeof(ImageSource), null!, culture) != null, $"No icon for '{item.Name}'.");
+            timer.Stop();
+
+            // One for all plain folders, one for the read-only folder, one per extension.
+            var smallLookups = service.ShellLookups;
+            Assert(smallLookups <= BigFolderExtensions.Length + 2,
+                $"{items.Count} rows should need at most {BigFolderExtensions.Length + 2} icon lookups, made {smallLookups}.");
+
+            foreach (var item in items)
+                converter.Convert(item, typeof(ImageSource), "Large", culture);
+            Assert(service.ShellLookups - smallLookups <= BigFolderExtensions.Length + 2, "Tiles icons should be cached the same way.");
+
+            // Folder tree rows: the node carries the attributes of the listing.
+            var treeRoot = FolderTreeNodeViewModel.CreateDriveNode(new FileSystemService(), "big", folder);
+            // Off the test thread: it must not block on its own dispatcher context.
+            Task.Run(treeRoot.LoadChildrenAsync).GetAwaiter().GetResult();
+            Assert(treeRoot.Children.Count == BigFolderSubfolderCount, "The tree node should list every sub-folder.");
+            var lookupsBeforeTree = service.ShellLookups;
+            foreach (var node in treeRoot.Children)
+                converter.Convert(node, typeof(ImageSource), null!, culture);
+            Assert(service.ShellLookups == lookupsBeforeTree,
+                $"Folder tree rows should reuse the cached folder icons, made {service.ShellLookups - lookupsBeforeTree} lookups.");
+
+            // The shared icon must be the very picture the per-folder lookup gives.
+            var shared = service.GetIcon(folders[0].FullPath, FileSystemItemType.Directory, plainFolder: true);
+            var oldTimer = System.Diagnostics.Stopwatch.StartNew();
+            var perFolder = folders.Take(500)
+                .Select(f => service.GetIcon(f.FullPath, FileSystemItemType.Directory))
+                .ToList();
+            oldTimer.Stop();
+            Assert(shared != null && perFolder[0] != null, "Folder icons should be resolved.");
+            Assert(GetPixels(shared!).SequenceEqual(GetPixels(perFolder[0]!)),
+                "The shared folder icon should be identical to the one looked up for the folder itself.");
+
+            Console.WriteLine($"  TIMING big folder icons: {items.Count} rows {timer.ElapsedMilliseconds} ms ({smallLookups} shell lookups); "
+                + $"the old per-folder lookup, 500 folders only: {oldTimer.ElapsedMilliseconds} ms");
+        }
+        finally
+        {
+            ShellIconConverter.IconService = previousService;
+        }
+    }
+
+    private static void TestBigFolderSingleReset(string root)
+    {
+        var folder = GetBigFolder(root);
+        var expectedCount = BigFolderSubfolderCount + BigFolderExtensions.Length * BigFolderFilesPerExtension;
+        var vm = new FileListViewModel(new FileSystemService(), new FakeClipboardService());
+
+        var resets = 0;
+        var otherChanges = 0;
+        var countsAtReset = new List<int>();
+        vm.Items.CollectionChanged += (_, e) =>
+        {
+            if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+            {
+                resets++;
+                countsAtReset.Add(vm.Items.Count);
+            }
+            else
+            {
+                otherChanges++;
+            }
+        };
+
+        void ExpectChanges(string what, params int[] expectedCountsAtReset)
+        {
+            Assert(otherChanges == 0, $"{what}: the list should never be filled item by item ({otherChanges} single-item changes).");
+            Assert(countsAtReset.SequenceEqual(expectedCountsAtReset),
+                $"{what}: expected resets at counts [{string.Join(", ", expectedCountsAtReset)}], got [{string.Join(", ", countsAtReset)}].");
+            resets = 0;
+            countsAtReset.Clear();
+        }
+
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        vm.LoadDirectory(folder);
+        var loadMs = timer.ElapsedMilliseconds;
+        Assert(vm.Items.Count == expectedCount && vm.ItemCount == expectedCount, $"Expected {expectedCount} listed items, got {vm.Items.Count}.");
+        ExpectChanges("First load", expectedCount);
+
+        // Default order: folders first, each part in natural name order.
+        Assert(vm.Items[0].Name == "Folder 0000" && vm.Items[BigFolderSubfolderCount - 1].Name == $"Folder {BigFolderSubfolderCount - 1:D4}",
+            "Folders should be listed first, in natural name order.");
+        Assert(vm.Items[BigFolderSubfolderCount].ItemType == FileSystemItemType.File, "Files should follow the folders.");
+
+        // Sorting empties the list (which drops the selection, as before) and refills it at once.
+        timer.Restart();
+        vm.ToggleSort(FileListSortMode.Name);
+        var sortMs = timer.ElapsedMilliseconds;
+        Assert(vm.IsSortDescending && vm.Items[0].Name == $"Folder {BigFolderSubfolderCount - 1:D4}", "Descending name sort should reverse the folders.");
+        ExpectChanges("Sort", 0, expectedCount);
+        vm.ToggleSort(FileListSortMode.Name);
+        ExpectChanges("Sort back", 0, expectedCount);
+
+        timer.Restart();
+        vm.FilterText = "Folder 004";
+        var filterMs = timer.ElapsedMilliseconds;
+        Assert(vm.Items.Count == 10 && vm.Items.All(static i => i.Name.StartsWith("Folder 004", StringComparison.Ordinal)),
+            $"The name filter should leave the 10 matching folders, left {vm.Items.Count}.");
+        ExpectChanges("Filter", 0, 10);
+
+        vm.FilterText = "no such name";
+        Assert(vm.Items.Count == 0, "A filter that matches nothing should empty the list.");
+        ExpectChanges("Filter to nothing", 0);
+
+        vm.FilterText = string.Empty;
+        ExpectChanges("Filter cleared", expectedCount);
+
+        // Reloading the same folder (Refresh): emptied when the load starts, filled when it is done.
+        vm.LoadDirectory(folder);
+        Assert(vm.Items.Count == expectedCount, "Refresh should list the folder again.");
+        ExpectChanges("Refresh", 0, expectedCount);
+
+        // Folder Up selects the folder that was just left.
+        vm.LoadDirectory(Path.Combine(folder, "Folder 0007"));
+        ExpectChanges("Enter sub-folder", 0, 1);
+        vm.LoadDirectory(folder);
+        Assert(vm.SelectedItem?.Name == "Folder 0007", "Going back up should select the folder just left.");
+        ExpectChanges("Back up", 0, expectedCount);
+
+        vm.SearchText = "file 00";
+        vm.ExecuteSearchSync();
+        Assert(vm.IsShowingSearchResults && vm.Items.Count == 10 * BigFolderExtensions.Length,
+            $"Search should list {10 * BigFolderExtensions.Length} files, listed {vm.Items.Count}.");
+        ExpectChanges("Search results", 0, 10 * BigFolderExtensions.Length);
+
+        Console.WriteLine($"  TIMING big folder list ({expectedCount} items, no UI attached): load {loadMs} ms, sort {sortMs} ms, filter {filterMs} ms");
+    }
+
+    private static void TestBigFolderTreeExpansion(string root)
+    {
+        var folder = GetBigFolder(root);
+        var node = FolderTreeNodeViewModel.CreateDriveNode(new FileSystemService(), "big", folder);
+
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        Task.Run(node.LoadChildrenAsync).GetAwaiter().GetResult();
+        var shownAfter = timer.ElapsedMilliseconds;
+
+        Assert(node.Children.Count == BigFolderSubfolderCount, $"Expected {BigFolderSubfolderCount} tree children, got {node.Children.Count}.");
+        Assert(node.Children[0].Name == "Folder 0000" && node.Children[^1].Name == $"Folder {BigFolderSubfolderCount - 1:D4}",
+            "Tree children should keep their natural name order.");
+
+        // Only the two folders that have a sub-folder keep an expander (a placeholder child).
+        bool Settled() => node.Children.Count(static c => c.Children.Count > 0) == 2;
+        WaitFor(Settled, 60000);
+        var settledAfter = timer.ElapsedMilliseconds;
+        Assert(Settled(), "Only folders with sub-folders should end up with an expander.");
+        Assert(node.Children[0].Children.Count == 1 && node.Children[7].Children.Count == 1,
+            "The folders that have sub-folders should keep their expander.");
+        Assert(node.Children[1].Children.Count == 0, "A folder holding only files should not have an expander.");
+
+        Console.WriteLine($"  TIMING big folder tree ({BigFolderSubfolderCount} children): shown after {shownAfter} ms, expanders settled after {settledAfter} ms");
+    }
+
+    private static void TestFolderTreeSlowExpanderChecks(string root)
+    {
+        // Stands in for a network share: every "has sub-folders" check takes a while.
+        const int childCount = 300;
+        var folder = CreateCleanSubdir(root, "slow_tree");
+        for (var i = 0; i < childCount; i++)
+            Directory.CreateDirectory(Path.Combine(folder, $"Folder {i:D3}"));
+        Directory.CreateDirectory(Path.Combine(folder, "Folder 000", "child"));
+        Directory.CreateDirectory(Path.Combine(folder, $"Folder {childCount - 1:D3}", "child"));
+
+        var fs = new RecordingFileSystemService(new FileSystemService()) { HasSubDirectoriesDelayMs = 5 };
+        var node = FolderTreeNodeViewModel.CreateDriveNode(fs, "slow", folder);
+
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        Task.Run(node.LoadChildrenAsync).GetAwaiter().GetResult();
+        var shownAfter = timer.ElapsedMilliseconds;
+        var checkedWhenShown = Volatile.Read(ref fs.HasSubDirectoriesCallCount);
+
+        Assert(node.Children.Count == childCount, "All children should be listed without waiting for every check.");
+        Assert(checkedWhenShown < childCount,
+            $"The children should be shown before all {childCount} slow checks are done ({checkedWhenShown} were).");
+
+        bool Settled() => node.Children.Count(static c => c.Children.Count > 0) == 2;
+        WaitFor(Settled, 60000);
+        Assert(Settled(), "Expanders of folders without sub-folders should be removed once checked.");
+        Assert(node.Children[0].Children.Count == 1 && node.Children[^1].Children.Count == 1,
+            "Folders with sub-folders should keep their expander.");
+
+        Console.WriteLine($"  TIMING slow tree ({childCount} children, {fs.HasSubDirectoriesDelayMs} ms per check): shown after {shownAfter} ms "
+            + $"with {checkedWhenShown} checked, settled after {timer.ElapsedMilliseconds} ms");
+    }
+
+    // A tree folder whose "has sub-folders" checks are slow, as on a network share: the first
+    // and the last child have a sub-folder, the others are empty.
+    private static (FolderTreeNodeViewModel Node, RecordingFileSystemService Fs) CreateSlowTree(string root, string name, int childCount)
+    {
+        var folder = CreateCleanSubdir(root, name);
+        for (var i = 0; i < childCount; i++)
+            Directory.CreateDirectory(Path.Combine(folder, $"Folder {i:D3}"));
+        Directory.CreateDirectory(Path.Combine(folder, "Folder 000", "child"));
+        Directory.CreateDirectory(Path.Combine(folder, $"Folder {childCount - 1:D3}", "child"));
+
+        var fs = new RecordingFileSystemService(new FileSystemService()) { HasSubDirectoriesDelayMs = 5 };
+        return (FolderTreeNodeViewModel.CreateDriveNode(fs, name, folder), fs);
+    }
+
+    private static void TestFolderTreeReloadDuringExpanderChecks(string root)
+    {
+        const int childCount = 300;
+        var (node, fs) = CreateSlowTree(root, "slow_tree_reload", childCount);
+
+        Task.Run(node.LoadChildrenAsync).GetAwaiter().GetResult();
+        Assert(Volatile.Read(ref fs.HasSubDirectoriesCallCount) < childCount, "The background checks should still be running.");
+
+        // What toggling Show Hidden does. It interrupts the running check; the children it
+        // keeps must still be checked.
+        Task.Run(node.ReloadChildrenAsync).GetAwaiter().GetResult();
+        Assert(node.Children.Count == childCount, "The reload should keep all children.");
+
+        bool Settled() => node.Children.Count(static c => c.Children.Count > 0) == 2;
+        WaitFor(Settled, 60000);
+        Assert(Settled(), "Children kept by a reload should still lose their expander once checked.");
+        Assert(node.Children[0].Children.Count == 1 && node.Children[^1].Children.Count == 1,
+            "Folders with sub-folders should keep their expander.");
+
+        // With every child checked, a reload that keeps them all has nothing to look up.
+        var checkedBefore = Volatile.Read(ref fs.HasSubDirectoriesCallCount);
+        Task.Run(node.ReloadChildrenAsync).GetAwaiter().GetResult();
+        Thread.Sleep(200);
+        Assert(Volatile.Read(ref fs.HasSubDirectoriesCallCount) == checkedBefore,
+            "A reload should not check the children it keeps again.");
+        Assert(Settled(), "A reload should leave the checked children as they were.");
+    }
+
+    private static void TestFolderTreeCollapseStopsExpanderChecks(string root)
+    {
+        const int childCount = 300;
+        var (node, fs) = CreateSlowTree(root, "slow_tree_collapse", childCount);
+        int Expanders() => node.Children.Count(static c => c.Children.Count > 0);
+
+        Task.Run(node.LoadChildrenAsync).GetAwaiter().GetResult();
+        Task.Run(() =>
+        {
+            node.IsExpanded = true;
+            node.IsExpanded = false;
+        }).GetAwaiter().GetResult();
+
+        // The checks already on their way finish; no further ones may start.
+        Thread.Sleep(1000);
+        var checkedWhenQuiet = Volatile.Read(ref fs.HasSubDirectoriesCallCount);
+        var expandersWhenQuiet = Expanders();
+        Thread.Sleep(500);
+        Assert(Volatile.Read(ref fs.HasSubDirectoriesCallCount) == checkedWhenQuiet,
+            "No sub-folder checks should run for a collapsed folder.");
+        Assert(expandersWhenQuiet > 2,
+            $"Collapsing should have stopped the checks before all {childCount} children were done.");
+
+        Task.Run(() => node.IsExpanded = true).GetAwaiter().GetResult();
+        WaitFor(() => Expanders() == 2, 60000);
+        Assert(Expanders() == 2, "Expanding the folder again should check the children that were left.");
+    }
+
+    private static void TestBigFolderViewsVirtualized(string root)
+    {
+        EnsureSmokeApplication();
+        var folder = GetBigFolder(root);
+        var expectedCount = BigFolderSubfolderCount + BigFolderExtensions.Length * BigFolderFilesPerExtension;
+        var vm = new MainViewModel(new FileSystemService(), new FakeClipboardService(), userSettings: new UserSettings
+        {
+            OpenTabs = [folder],
+            ActiveTabIndex = 0
+        });
+
+        var window = CreateSmokeMainWindow(vm, width: 1000, height: 700);
+        try
+        {
+            var listView = GetNamedElement<ListView>(window, "FileListView");
+            WaitFor(() => { DoEvents(); return listView.Items.Count == expectedCount; }, 60000);
+            Assert(listView.Items.Count == expectedCount, $"The file list should show {expectedCount} items, shows {listView.Items.Count}.");
+            var fileList = vm.ActiveTab!.FileList;
+
+            int RealizedRows() => Enumerable.Range(0, listView.Items.Count)
+                .Count(i => listView.ItemContainerGenerator.ContainerFromIndex(i) != null);
+
+            // Let the first layout (and the folder tree's sync to this folder) settle before timing.
+            PumpDispatcher();
+            window.UpdateLayout();
+            PumpDispatcher();
+
+            var timings = new List<string>();
+            foreach (var mode in new[] { "List", "Details", "Tiles" })
+            {
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                fileList.ViewMode = mode;
+                PumpDispatcher();
+                listView.UpdateLayout();
+                PumpDispatcher();
+                timer.Stop();
+
+                var realized = RealizedRows();
+                Assert(realized > 0, $"{mode} view should show rows.");
+                Assert(realized < 400, $"{mode} view should only build the rows in view, built {realized} of {expectedCount}.");
+                timings.Add($"{mode} {timer.ElapsedMilliseconds} ms ({realized} rows built)");
+            }
+
+            // Tiles: a grid of rows, scrolled vertically.
+            var panel = FindVisualDescendant<CubicAIExplorer.Controls.VirtualizingWrapPanel>(listView);
+            Assert(panel != null, "Tiles view should use the virtualizing tile panel.");
+            var first = listView.ItemContainerGenerator.ContainerFromIndex(0) as ListViewItem;
+            var second = listView.ItemContainerGenerator.ContainerFromIndex(1) as ListViewItem;
+            Assert(first != null && second != null, "The first tiles should be built.");
+            var firstPosition = first!.TranslatePoint(new Point(0, 0), listView);
+            var secondPosition = second!.TranslatePoint(new Point(0, 0), listView);
+            Assert(Math.Abs(firstPosition.Y - secondPosition.Y) < 0.5 && secondPosition.X > firstPosition.X,
+                $"Tiles should run left to right in rows (first at {firstPosition}, second at {secondPosition}).");
+            Assert(panel!.ExtentHeight > panel.ViewportHeight && panel.ExtentWidth <= panel.ViewportWidth + 0.5,
+                "Tiles should scroll vertically only.");
+            Console.WriteLine($"  Tiles: tile {first.ActualWidth}x{first.ActualHeight}, viewport {panel.ViewportWidth}x{panel.ViewportHeight}, extent height {panel.ExtentHeight}");
+
+            // Scrolling builds the tiles that come into view and drops the ones that left it.
+            listView.ScrollIntoView(listView.Items[expectedCount - 1]);
+            listView.UpdateLayout();
+            PumpDispatcher();
+            Assert(listView.ItemContainerGenerator.ContainerFromIndex(expectedCount - 1) != null, "Scrolling to the last item should build its tile.");
+            // (Not tile 0: a tile holding the keyboard focus is deliberately kept.)
+            Assert(listView.ItemContainerGenerator.ContainerFromIndex(1) == null, "Tiles scrolled out of view should be released.");
+            Assert(RealizedRows() < 400, "Scrolling should not accumulate tiles.");
+
+            // Folder Up: the folder just left is selected and scrolled into view.
+            vm.NavigateToPath(Path.Combine(folder, "Folder 3000"));
+            WaitFor(() => { DoEvents(); return listView.Items.Count == 0 && fileList.CurrentPath.EndsWith("Folder 3000", StringComparison.Ordinal); }, 10000);
+            vm.NavigateToPath(folder);
+            WaitFor(() => { DoEvents(); return listView.Items.Count == expectedCount; }, 60000);
+            PumpDispatcher();
+            listView.UpdateLayout();
+            PumpDispatcher();
+            Assert(fileList.SelectedItem?.Name == "Folder 3000", "Going back up should select the folder just left.");
+            var revealed = listView.ItemContainerGenerator.ContainerFromItem(fileList.SelectedItem) as ListViewItem;
+            Assert(revealed != null && revealed.IsSelected, "The selected folder's tile should be scrolled into view.");
+
+            // A new sort starts at the top again.
+            fileList.ToggleSort(FileListSortMode.Name);
+            PumpDispatcher();
+            listView.UpdateLayout();
+            Assert(panel.VerticalOffset == 0 && listView.ItemContainerGenerator.ContainerFromIndex(0) != null,
+                "After sorting, the Tiles view should show the top of the list.");
+            fileList.ToggleSort(FileListSortMode.Name);
+
+            // Grouped Tiles keep the plain panel (few items here: it builds every tile).
+            fileList.FilterText = "Folder 004";
+            GetNamedElement<MenuItem>(window, "GroupByTypeMenuItem").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            PumpDispatcher();
+            listView.UpdateLayout();
+            Assert(FindVisualDescendant<CubicAIExplorer.Controls.VirtualizingWrapPanel>(listView) == null
+                && FindVisualDescendant<WrapPanel>(listView) != null, "Grouped Tiles should use the plain wrap panel.");
+            GetNamedElement<MenuItem>(window, "GroupByNoneMenuItem").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            fileList.FilterText = string.Empty;
+            PumpDispatcher();
+            listView.UpdateLayout();
+            Assert(FindVisualDescendant<CubicAIExplorer.Controls.VirtualizingWrapPanel>(listView) != null,
+                "Ungrouped Tiles should go back to the virtualizing panel.");
+
+            Console.WriteLine($"  TIMING big folder views ({expectedCount} items): {string.Join(", ", timings)}");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static T? FindVisualDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match)
+                return match;
+
+            var nested = FindVisualDescendant<T>(child);
+            if (nested != null)
+                return nested;
+        }
+
+        return null;
+    }
+
+    private static byte[] GetPixels(BitmapSource image)
+    {
+        var converted = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        var pixels = new byte[converted.PixelWidth * converted.PixelHeight * 4];
+        converted.CopyPixels(pixels, converted.PixelWidth * 4, 0);
+        return pixels;
+    }
+
     private static string CreateCleanSubdir(string root, string name)
     {
         var path = Path.Combine(root, name);
@@ -5019,7 +5530,16 @@ internal static class Program
         public IReadOnlyList<FileSystemItem> GetDrives() => _inner.GetDrives();
         public IReadOnlyList<FileSystemItem> GetDirectoryContents(string path, bool showHidden = false) => _inner.GetDirectoryContents(path, showHidden);
         public IReadOnlyList<FileSystemItem> GetSubDirectories(string path, bool showHidden = false) => _inner.GetSubDirectories(path, showHidden);
-        public bool HasSubDirectories(string path, bool showHidden = false) => _inner.HasSubDirectories(path, showHidden);
+        public int HasSubDirectoriesDelayMs { get; set; }
+        public int HasSubDirectoriesCallCount;
+
+        public bool HasSubDirectories(string path, bool showHidden = false)
+        {
+            Interlocked.Increment(ref HasSubDirectoriesCallCount);
+            if (HasSubDirectoriesDelayMs > 0)
+                Thread.Sleep(HasSubDirectoriesDelayMs);
+            return _inner.HasSubDirectories(path, showHidden);
+        }
         public IReadOnlyList<string> GetFiles(string path, bool showHidden = false) => _inner.GetFiles(path, showHidden);
         public string GetDisplayName(string path) => _inner.GetDisplayName(path);
         public string? ResolveDirectoryPath(string path) => _inner.ResolveDirectoryPath(path);

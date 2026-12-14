@@ -21,13 +21,29 @@ public sealed class ShellIconService : IShellIconService
 
     private readonly ConcurrentDictionary<string, BitmapSource?> _cache = new(StringComparer.OrdinalIgnoreCase);
 
-    public BitmapSource? GetIcon(string path, FileSystemItemType itemType, bool smallIcon = true, bool openFolder = false)
+    private int _shellLookups;
+
+    /// <summary>Number of icons fetched from the shell so far, i.e. cache misses (diagnostics / smoke tests).</summary>
+    public int ShellLookups => Volatile.Read(ref _shellLookups);
+
+    public BitmapSource? GetIcon(string path, FileSystemItemType itemType, bool smallIcon = true, bool openFolder = false,
+        bool plainFolder = false)
     {
-        var cacheKey = BuildCacheKey(path, itemType, smallIcon, openFolder);
-        return _cache.GetOrAdd(cacheKey, _ => LoadIcon(path, itemType, smallIcon, openFolder));
+        // An ordinary folder always gets the generic folder icon, so all of them share one
+        // cache entry and none is looked at on disk. Looking each one up by path meant a
+        // Directory.Exists plus a shell query per folder, on the UI thread - with a
+        // thousand folders on a network share that is what froze the list and the tree.
+        plainFolder = plainFolder && itemType == FileSystemItemType.Directory;
+        var cacheKey = BuildCacheKey(path, itemType, smallIcon, openFolder, plainFolder);
+        return _cache.GetOrAdd(cacheKey, _ =>
+        {
+            Interlocked.Increment(ref _shellLookups);
+            return LoadIcon(path, itemType, smallIcon, openFolder, plainFolder);
+        });
     }
 
-    private static string BuildCacheKey(string path, FileSystemItemType itemType, bool smallIcon, bool openFolder)
+    private static string BuildCacheKey(string path, FileSystemItemType itemType, bool smallIcon, bool openFolder,
+        bool plainFolder)
     {
         var sizeKey = smallIcon ? "sm" : "lg";
         // Only folder-like items have a distinct open state; keep the flag off
@@ -44,10 +60,17 @@ public sealed class ShellIconService : IShellIconService
             return $"bookmark:{path}:{sizeKey}{openKey}";
         }
 
+        if (plainFolder)
+        {
+            // '|' cannot occur in a path, so this never collides with a path key.
+            return $"path:|folder|:{sizeKey}{openKey}";
+        }
+
         return $"path:{path}:{sizeKey}{openKey}";
     }
 
-    private static BitmapSource? LoadIcon(string path, FileSystemItemType itemType, bool smallIcon, bool openFolder)
+    private static BitmapSource? LoadIcon(string path, FileSystemItemType itemType, bool smallIcon, bool openFolder,
+        bool plainFolder)
     {
         try
         {
@@ -69,7 +92,7 @@ public sealed class ShellIconService : IShellIconService
                 if (itemType == FileSystemItemType.Bookmark)
                     flags |= SHGFI_LINKOVERLAY;
 
-                if (!Directory.Exists(path) || itemType == FileSystemItemType.Bookmark)
+                if (plainFolder || itemType == FileSystemItemType.Bookmark || !Directory.Exists(path))
                 {
                     flags |= SHGFI_USEFILEATTRIBUTES;
                     shellPath = "C:\\dummy_folder";
