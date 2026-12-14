@@ -175,7 +175,15 @@ public sealed class VirtualizingWrapPanel : VirtualizingPanel, IScrollInfo
 
     protected override void BringIndexIntoView(int index)
     {
-        if (index < 0 || _itemSize.Height <= 0)
+        var itemCount = ItemsControl.GetItemsOwner(this)?.Items.Count ?? 0;
+        if (index < 0 || index >= itemCount)
+            return;
+
+        // Right after new content arrived (or before the first layout) the item size, the
+        // number of columns and the extent are not known yet: lay out first.
+        if (_itemSize.Height <= 0)
+            UpdateLayout();
+        if (_itemSize.Height <= 0)
             return;
 
         var top = index / _itemsPerRow * _itemSize.Height;
@@ -183,6 +191,10 @@ public sealed class VirtualizingWrapPanel : VirtualizingPanel, IScrollInfo
             SetVerticalOffset(top);
         else if (top + _itemSize.Height > _offset.Y + _viewport.Height)
             SetVerticalOffset(top + _itemSize.Height - _viewport.Height);
+
+        // Containers are created in the measure pass; run it now so the caller (keyboard
+        // navigation, type-ahead, ScrollIntoView) finds the item's container on return.
+        UpdateLayout();
     }
 
     private void UpdateScrollInfo(Size viewport, Size extent)
