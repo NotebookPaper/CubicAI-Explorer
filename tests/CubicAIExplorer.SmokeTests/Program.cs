@@ -4936,6 +4936,10 @@ internal static class Program
         var readOnlyFolder = folders.Single(static i => i.Name == "Folder 0002");
         Assert(!ShellFileInfoHelper.IsPlainFolder(readOnlyFolder.Attributes), "A read-only folder may have its own icon.");
         Assert(!ShellFileInfoHelper.IsPlainFolder(default), "Unknown attributes must not be taken for a plain folder.");
+        Assert(!ShellFileInfoHelper.IsPlainFolder(FileAttributes.Directory | FileAttributes.ReparsePoint),
+            "A junction or mount point has its own icon and type.");
+        Assert(ShellFileInfoHelper.IsPlainFolder(FileAttributes.Directory | FileAttributes.Hidden | FileAttributes.Archive),
+            "Hidden or archive bits do not give a folder its own icon.");
         Assert(ShellFileInfoHelper.IsPlainFolder(folders[0].Attributes), "An ordinary folder should be recognised from its attributes.");
 
         // What the list and the tree do per row, through the converter.

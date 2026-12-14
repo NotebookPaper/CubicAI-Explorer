@@ -54,11 +54,12 @@ public static class ShellFileInfoHelper
     /// <summary>
     /// True for a folder the shell shows with the generic folder icon and type: it only looks
     /// for a desktop.ini (custom icon, localized name) in folders marked read-only or system.
+    /// Junctions, mount points and other reparse points have their own icon and type too.
     /// False when the attributes are unknown (not read from disk).
     /// </summary>
     public static bool IsPlainFolder(FileAttributes attributes)
         => attributes.HasFlag(FileAttributes.Directory)
-            && (attributes & (FileAttributes.ReadOnly | FileAttributes.System)) == 0;
+            && (attributes & (FileAttributes.ReadOnly | FileAttributes.System | FileAttributes.ReparsePoint)) == 0;
 
     private static string? GetTypeNameFromAttributes(string name, uint attributes)
     {
