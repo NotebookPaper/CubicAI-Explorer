@@ -3161,6 +3161,15 @@ public partial class MainWindow : Window
 
         if (!string.IsNullOrWhiteSpace(propertyName))
             collectionView.GroupDescriptions.Add(new PropertyGroupDescription(propertyName));
+
+        // The virtualizing tile panel only works as the list's own panel, not inside groups.
+        if (fileList.ViewMode == "Tiles")
+        {
+            var panelKey = propertyName == null ? "TileItemsPanelTemplate" : "GroupedTileItemsPanelTemplate";
+            var panel = FindApplicationResource<ItemsPanelTemplate>(panelKey);
+            if (!ReferenceEquals(listView.ItemsPanel, panel))
+                listView.ItemsPanel = panel;
+        }
     }
 
     private void UpdateSortIndicatorsForCurrentPane()

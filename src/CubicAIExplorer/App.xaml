@@ -1,7 +1,8 @@
 <Application x:Class="CubicAIExplorer.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:converters="clr-namespace:CubicAIExplorer.Converters">
+             xmlns:converters="clr-namespace:CubicAIExplorer.Converters"
+             xmlns:controls="clr-namespace:CubicAIExplorer.Controls">
     <Application.Resources>
         <!-- Palette of the original's default skin ("Chrome", SpTBXChromeSkin.pas): flat pale-blue chrome,
              white panels, no pane borders. -->
@@ -529,8 +530,14 @@
             </DataTemplate.Triggers>
         </DataTemplate>
 
-        <!-- WrapPanel for tile/list non-details views -->
+        <!-- Tiles: rows of tiles, only the ones in view are created -->
         <ItemsPanelTemplate x:Key="TileItemsPanelTemplate">
+            <controls:VirtualizingWrapPanel />
+        </ItemsPanelTemplate>
+
+        <!-- Tiles while the list is grouped: each group lays out its own items, so nothing can be
+             virtualized there and the plain panel is kept -->
+        <ItemsPanelTemplate x:Key="GroupedTileItemsPanelTemplate">
             <WrapPanel Orientation="Horizontal" />
         </ItemsPanelTemplate>
     </Application.Resources>

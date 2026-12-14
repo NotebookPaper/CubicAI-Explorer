@@ -176,6 +176,7 @@ internal static class Program
             Run("big folder: list filled with one reset", failures, () => TestBigFolderSingleReset(tempRoot));
             Run("big folder: folder tree expansion", failures, () => TestBigFolderTreeExpansion(tempRoot));
             Run("folder tree shows children before slow sub-folder checks finish", failures, () => TestFolderTreeSlowExpanderChecks(tempRoot));
+            Run("big folder: Details / List / Tiles only build the rows in view", failures, () => TestBigFolderViewsVirtualized(tempRoot));
         }
         finally
         {
@@ -5132,6 +5133,125 @@ internal static class Program
 
         Console.WriteLine($"  TIMING slow tree ({childCount} children, {fs.HasSubDirectoriesDelayMs} ms per check): shown after {shownAfter} ms "
             + $"with {checkedWhenShown} checked, settled after {timer.ElapsedMilliseconds} ms");
+    }
+
+    private static void TestBigFolderViewsVirtualized(string root)
+    {
+        EnsureSmokeApplication();
+        var folder = GetBigFolder(root);
+        var expectedCount = BigFolderSubfolderCount + BigFolderExtensions.Length * BigFolderFilesPerExtension;
+        var vm = new MainViewModel(new FileSystemService(), new FakeClipboardService(), userSettings: new UserSettings
+        {
+            OpenTabs = [folder],
+            ActiveTabIndex = 0
+        });
+
+        var window = CreateSmokeMainWindow(vm, width: 1000, height: 700);
+        try
+        {
+            var listView = GetNamedElement<ListView>(window, "FileListView");
+            WaitFor(() => { DoEvents(); return listView.Items.Count == expectedCount; }, 60000);
+            Assert(listView.Items.Count == expectedCount, $"The file list should show {expectedCount} items, shows {listView.Items.Count}.");
+            var fileList = vm.ActiveTab!.FileList;
+
+            int RealizedRows() => Enumerable.Range(0, listView.Items.Count)
+                .Count(i => listView.ItemContainerGenerator.ContainerFromIndex(i) != null);
+
+            var timings = new List<string>();
+            foreach (var mode in new[] { "List", "Details", "Tiles" })
+            {
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                fileList.ViewMode = mode;
+                PumpDispatcher();
+                listView.UpdateLayout();
+                PumpDispatcher();
+                timer.Stop();
+
+                var realized = RealizedRows();
+                Assert(realized > 0, $"{mode} view should show rows.");
+                Assert(realized < 400, $"{mode} view should only build the rows in view, built {realized} of {expectedCount}.");
+                timings.Add($"{mode} {timer.ElapsedMilliseconds} ms ({realized} rows built)");
+            }
+
+            // Tiles: a grid of rows, scrolled vertically.
+            var panel = FindVisualDescendant<CubicAIExplorer.Controls.VirtualizingWrapPanel>(listView);
+            Assert(panel != null, "Tiles view should use the virtualizing tile panel.");
+            var first = listView.ItemContainerGenerator.ContainerFromIndex(0) as ListViewItem;
+            var second = listView.ItemContainerGenerator.ContainerFromIndex(1) as ListViewItem;
+            Assert(first != null && second != null, "The first tiles should be built.");
+            var firstPosition = first!.TranslatePoint(new Point(0, 0), listView);
+            var secondPosition = second!.TranslatePoint(new Point(0, 0), listView);
+            Assert(Math.Abs(firstPosition.Y - secondPosition.Y) < 0.5 && secondPosition.X > firstPosition.X,
+                $"Tiles should run left to right in rows (first at {firstPosition}, second at {secondPosition}).");
+            Assert(panel!.ExtentHeight > panel.ViewportHeight && panel.ExtentWidth <= panel.ViewportWidth + 0.5,
+                "Tiles should scroll vertically only.");
+            Console.WriteLine($"  Tiles: tile {first.ActualWidth}x{first.ActualHeight}, viewport {panel.ViewportWidth}x{panel.ViewportHeight}, extent height {panel.ExtentHeight}");
+
+            // Scrolling builds the tiles that come into view and drops the ones that left it.
+            listView.ScrollIntoView(listView.Items[expectedCount - 1]);
+            listView.UpdateLayout();
+            PumpDispatcher();
+            Assert(listView.ItemContainerGenerator.ContainerFromIndex(expectedCount - 1) != null, "Scrolling to the last item should build its tile.");
+            // (Not tile 0: a tile holding the keyboard focus is deliberately kept.)
+            Assert(listView.ItemContainerGenerator.ContainerFromIndex(1) == null, "Tiles scrolled out of view should be released.");
+            Assert(RealizedRows() < 400, "Scrolling should not accumulate tiles.");
+
+            // Folder Up: the folder just left is selected and scrolled into view.
+            vm.NavigateToPath(Path.Combine(folder, "Folder 3000"));
+            WaitFor(() => { DoEvents(); return listView.Items.Count == 0 && fileList.CurrentPath.EndsWith("Folder 3000", StringComparison.Ordinal); }, 10000);
+            vm.NavigateToPath(folder);
+            WaitFor(() => { DoEvents(); return listView.Items.Count == expectedCount; }, 60000);
+            PumpDispatcher();
+            listView.UpdateLayout();
+            PumpDispatcher();
+            Assert(fileList.SelectedItem?.Name == "Folder 3000", "Going back up should select the folder just left.");
+            var revealed = listView.ItemContainerGenerator.ContainerFromItem(fileList.SelectedItem) as ListViewItem;
+            Assert(revealed != null && revealed.IsSelected, "The selected folder's tile should be scrolled into view.");
+
+            // A new sort starts at the top again.
+            fileList.ToggleSort(FileListSortMode.Name);
+            PumpDispatcher();
+            listView.UpdateLayout();
+            Assert(panel.VerticalOffset == 0 && listView.ItemContainerGenerator.ContainerFromIndex(0) != null,
+                "After sorting, the Tiles view should show the top of the list.");
+            fileList.ToggleSort(FileListSortMode.Name);
+
+            // Grouped Tiles keep the plain panel (few items here: it builds every tile).
+            fileList.FilterText = "Folder 004";
+            GetNamedElement<MenuItem>(window, "GroupByTypeMenuItem").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            PumpDispatcher();
+            listView.UpdateLayout();
+            Assert(FindVisualDescendant<CubicAIExplorer.Controls.VirtualizingWrapPanel>(listView) == null
+                && FindVisualDescendant<WrapPanel>(listView) != null, "Grouped Tiles should use the plain wrap panel.");
+            GetNamedElement<MenuItem>(window, "GroupByNoneMenuItem").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            fileList.FilterText = string.Empty;
+            PumpDispatcher();
+            listView.UpdateLayout();
+            Assert(FindVisualDescendant<CubicAIExplorer.Controls.VirtualizingWrapPanel>(listView) != null,
+                "Ungrouped Tiles should go back to the virtualizing panel.");
+
+            Console.WriteLine($"  TIMING big folder views ({expectedCount} items): {string.Join(", ", timings)}");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static T? FindVisualDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match)
+                return match;
+
+            var nested = FindVisualDescendant<T>(child);
+            if (nested != null)
+                return nested;
+        }
+
+        return null;
     }
 
     private static byte[] GetPixels(BitmapSource image)
