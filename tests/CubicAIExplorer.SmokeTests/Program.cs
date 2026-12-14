@@ -5173,6 +5173,14 @@ internal static class Program
         Assert(Settled(), "Children kept by a reload should still lose their expander once checked.");
         Assert(node.Children[0].Children.Count == 1 && node.Children[^1].Children.Count == 1,
             "Folders with sub-folders should keep their expander.");
+
+        // With every child checked, a reload that keeps them all has nothing to look up.
+        var checkedBefore = Volatile.Read(ref fs.HasSubDirectoriesCallCount);
+        Task.Run(node.ReloadChildrenAsync).GetAwaiter().GetResult();
+        Thread.Sleep(200);
+        Assert(Volatile.Read(ref fs.HasSubDirectoriesCallCount) == checkedBefore,
+            "A reload should not check the children it keeps again.");
+        Assert(Settled(), "A reload should leave the checked children as they were.");
     }
 
     private static void TestFolderTreeCollapseStopsExpanderChecks(string root)

@@ -117,7 +117,7 @@ public partial class FolderTreeNodeViewModel : ObservableObject
 
         try
         {
-            var subdirs = await Task.Run(LoadChildEntries);
+            var subdirs = await Task.Run(() => LoadChildEntries());
             PopulateChildren(subdirs);
         }
         finally
@@ -138,9 +138,10 @@ public partial class FolderTreeNodeViewModel : ObservableObject
         _isLoadingChildren = true;
         try
         {
-            var subdirs = await Task.Run(LoadChildEntries);
             var previous = Children.Where(c => !c.IsPlaceholder)
                 .ToDictionary(c => c.FullPath, StringComparer.OrdinalIgnoreCase);
+            // The kept nodes are not looked at again here: checking them would be thrown away.
+            var subdirs = await Task.Run(() => LoadChildEntries(previous.ContainsKey));
 
             Children.Clear();
             foreach (var (dir, hasSubdirs) in subdirs)
@@ -181,8 +182,9 @@ public partial class FolderTreeNodeViewModel : ObservableObject
     private static FolderTreeNodeViewModel CreatePlaceholder(IFileSystemService fs)
         => new(fs) { Name = "Loading...", IsPlaceholder = true };
 
-    // HasSubdirs is null for the children there was no time to check (see ExpanderCheckBudgetMs).
-    private List<(FileSystemItem Item, bool? HasSubdirs)> LoadChildEntries()
+    // HasSubdirs is null for the children there was no time to check (see ExpanderCheckBudgetMs)
+    // and for those skipCheck picks out.
+    private List<(FileSystemItem Item, bool? HasSubdirs)> LoadChildEntries(Func<string, bool>? skipCheck = null)
     {
         var showHidden = ShowHidden;
         var subdirs = _fileSystemService.GetSubDirectories(FullPath, showHidden);
@@ -190,7 +192,7 @@ public partial class FolderTreeNodeViewModel : ObservableObject
         var timer = Stopwatch.StartNew();
         foreach (var dir in subdirs)
         {
-            bool? hasSubdirs = timer.ElapsedMilliseconds < ExpanderCheckBudgetMs
+            bool? hasSubdirs = skipCheck?.Invoke(dir.FullPath) != true && timer.ElapsedMilliseconds < ExpanderCheckBudgetMs
                 ? _fileSystemService.HasSubDirectories(dir.FullPath, showHidden)
                 : null;
             entries.Add((dir, hasSubdirs));
