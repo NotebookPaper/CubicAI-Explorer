@@ -9,7 +9,7 @@
 #define MyAppName "CubicAI Explorer"
 #define MyAppVersion GetStringFileInfo("..\src\CubicAIExplorer\bin\publish\CubicAIExplorer.exe", "ProductVersion")
 #define MyAppPublisher "CubicAI Explorer Contributors"
-#define MyAppURL "https://github.com/nickvdyck/CubicAI-Explorer"
+#define MyAppURL "https://github.com/NotebookPaper/CubicAI-Explorer"
 #define MyAppExeName "CubicAIExplorer.exe"
 #define MyAppSourceDir "..\src\CubicAIExplorer\bin\publish"
 #define MyAppIconFile "..\src\CubicAIExplorer\Resources\appicon-v2.ico"
