@@ -172,6 +172,7 @@ internal static class Program
             Run("bookmark properties sanitize invalid paths", failures, TestBookmarkPropertiesSanitizeInvalidPaths);
             Run("shell properties retrieval", failures, () => TestShellProperties(tempRoot));
             Run("big folder: type names from the cache", failures, () => TestBigFolderTypeNames(tempRoot));
+            Run("big folder: one icon lookup for plain folders", failures, () => TestBigFolderIcons(tempRoot));
         }
         finally
         {
@@ -4921,6 +4922,78 @@ internal static class Program
         Console.WriteLine($"  TIMING big folder ({items.Count} items): listing with cached type names "
             + $"{listTimer.ElapsedMilliseconds} ms ({lookups} shell lookups); "
             + $"the old per-item type lookups alone {perItemTimer.ElapsedMilliseconds} ms");
+    }
+
+    private static void TestBigFolderIcons(string root)
+    {
+        var folder = GetBigFolder(root);
+        var items = new FileSystemService().GetDirectoryContents(folder);
+        var folders = items.Where(static i => i.ItemType == FileSystemItemType.Directory).ToList();
+        var readOnlyFolder = folders.Single(static i => i.Name == "Folder 0002");
+        Assert(!ShellFileInfoHelper.IsPlainFolder(readOnlyFolder.Attributes), "A read-only folder may have its own icon.");
+        Assert(!ShellFileInfoHelper.IsPlainFolder(default), "Unknown attributes must not be taken for a plain folder.");
+        Assert(ShellFileInfoHelper.IsPlainFolder(folders[0].Attributes), "An ordinary folder should be recognised from its attributes.");
+
+        // What the list and the tree do per row, through the converter.
+        var service = new ShellIconService();
+        var previousService = ShellIconConverter.IconService;
+        ShellIconConverter.IconService = service;
+        try
+        {
+            var converter = new ShellIconConverter();
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            foreach (var item in items)
+                Assert(converter.Convert(item, typeof(ImageSource), null!, culture) != null, $"No icon for '{item.Name}'.");
+            timer.Stop();
+
+            // One for all plain folders, one for the read-only folder, one per extension.
+            var smallLookups = service.ShellLookups;
+            Assert(smallLookups <= BigFolderExtensions.Length + 2,
+                $"{items.Count} rows should need at most {BigFolderExtensions.Length + 2} icon lookups, made {smallLookups}.");
+
+            foreach (var item in items)
+                converter.Convert(item, typeof(ImageSource), "Large", culture);
+            Assert(service.ShellLookups - smallLookups <= BigFolderExtensions.Length + 2, "Tiles icons should be cached the same way.");
+
+            // Folder tree rows: the node carries the attributes of the listing.
+            var treeRoot = FolderTreeNodeViewModel.CreateDriveNode(new FileSystemService(), "big", folder);
+            // Off the test thread: it must not block on its own dispatcher context.
+            Task.Run(treeRoot.LoadChildrenAsync).GetAwaiter().GetResult();
+            Assert(treeRoot.Children.Count == BigFolderSubfolderCount, "The tree node should list every sub-folder.");
+            var lookupsBeforeTree = service.ShellLookups;
+            foreach (var node in treeRoot.Children)
+                converter.Convert(node, typeof(ImageSource), null!, culture);
+            Assert(service.ShellLookups == lookupsBeforeTree,
+                $"Folder tree rows should reuse the cached folder icons, made {service.ShellLookups - lookupsBeforeTree} lookups.");
+
+            // The shared icon must be the very picture the per-folder lookup gives.
+            var shared = service.GetIcon(folders[0].FullPath, FileSystemItemType.Directory, plainFolder: true);
+            var oldTimer = System.Diagnostics.Stopwatch.StartNew();
+            var perFolder = folders.Take(500)
+                .Select(f => service.GetIcon(f.FullPath, FileSystemItemType.Directory))
+                .ToList();
+            oldTimer.Stop();
+            Assert(shared != null && perFolder[0] != null, "Folder icons should be resolved.");
+            Assert(GetPixels(shared!).SequenceEqual(GetPixels(perFolder[0]!)),
+                "The shared folder icon should be identical to the one looked up for the folder itself.");
+
+            Console.WriteLine($"  TIMING big folder icons: {items.Count} rows {timer.ElapsedMilliseconds} ms ({smallLookups} shell lookups); "
+                + $"the old per-folder lookup, 500 folders only: {oldTimer.ElapsedMilliseconds} ms");
+        }
+        finally
+        {
+            ShellIconConverter.IconService = previousService;
+        }
+    }
+
+    private static byte[] GetPixels(BitmapSource image)
+    {
+        var converted = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        var pixels = new byte[converted.PixelWidth * converted.PixelHeight * 4];
+        converted.CopyPixels(pixels, converted.PixelWidth * 4, 0);
+        return pixels;
     }
 
     private static string CreateCleanSubdir(string root, string name)

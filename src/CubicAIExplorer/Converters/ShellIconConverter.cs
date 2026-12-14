@@ -21,9 +21,12 @@ public sealed class ShellIconConverter : IValueConverter, IMultiValueConverter
             return value switch
             {
                 // ConverterParameter=Large asks for the 32px shell icon (Tiles view).
+                // The attributes come from the listing, so an ordinary folder needs no disk access here.
                 FileSystemItem item => IconService.GetIcon(item.FullPath, item.ItemType,
-                    smallIcon: parameter as string != "Large"),
-                FolderTreeNodeViewModel node => IconService.GetIcon(node.FullPath, GetTreeNodeType(node.FullPath)),
+                    smallIcon: parameter as string != "Large",
+                    plainFolder: ShellFileInfoHelper.IsPlainFolder(item.Attributes)),
+                FolderTreeNodeViewModel node => IconService.GetIcon(node.FullPath, GetTreeNodeType(node.FullPath),
+                    plainFolder: ShellFileInfoHelper.IsPlainFolder(node.Attributes)),
                 BookmarkItem bookmark => GetBookmarkIcon(bookmark),
                 string path => IconService.GetIcon(path, Directory.Exists(path) ? FileSystemItemType.Directory : FileSystemItemType.File),
                 _ => null

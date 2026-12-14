@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CubicAIExplorer.Models;
@@ -27,6 +28,12 @@ public partial class FolderTreeNodeViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _isPlaceholder;
+
+    /// <summary>
+    /// Attributes the parent's listing returned for this folder (0 when unknown, e.g. a drive);
+    /// lets the icon be chosen without looking at the folder again.
+    /// </summary>
+    public FileAttributes Attributes { get; init; }
 
     public ObservableCollection<FolderTreeNodeViewModel> Children { get; } = [];
 
@@ -132,7 +139,8 @@ public partial class FolderTreeNodeViewModel : ObservableObject
         var child = new FolderTreeNodeViewModel(_fileSystemService, _showHiddenProvider)
         {
             Name = dir.Name,
-            FullPath = dir.FullPath
+            FullPath = dir.FullPath,
+            Attributes = dir.Attributes
         };
         if (hasSubdirs)
             child.Children.Add(CreatePlaceholder(_fileSystemService));
