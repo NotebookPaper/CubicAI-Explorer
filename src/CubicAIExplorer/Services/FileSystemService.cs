@@ -62,31 +62,31 @@ public sealed class FileSystemService : IFileSystemService
         if (sanitized == null) return [];
 
         var items = new List<FileSystemItem>();
+        var files = new List<FileSystemItem>();
 
         try
         {
             var dirInfo = new DirectoryInfo(sanitized);
             if (!dirInfo.Exists) return [];
 
-            foreach (var dir in dirInfo.EnumerateDirectories())
+            // One pass over the folder (it used to be read twice, once for folders and once
+            // for files - two full listings over the network); folders still come first.
+            foreach (var entry in dirInfo.EnumerateFileSystemInfos())
             {
-                if (!showHidden && dir.Attributes.HasFlag(FileAttributes.Hidden)) continue;
-                if (dir.Attributes.HasFlag(FileAttributes.System)) continue;
+                var attributes = entry.Attributes;
+                if (!showHidden && attributes.HasFlag(FileAttributes.Hidden)) continue;
+                if (attributes.HasFlag(FileAttributes.System)) continue;
 
-                items.Add(CreateItem(dir));
-            }
-
-            foreach (var file in dirInfo.EnumerateFiles())
-            {
-                if (!showHidden && file.Attributes.HasFlag(FileAttributes.Hidden)) continue;
-                if (file.Attributes.HasFlag(FileAttributes.System)) continue;
-
-                items.Add(CreateItem(file));
+                if (entry is DirectoryInfo dir)
+                    items.Add(CreateItem(dir));
+                else if (entry is FileInfo file)
+                    files.Add(CreateItem(file));
             }
         }
         catch (UnauthorizedAccessException) { }
         catch (IOException) { }
 
+        items.AddRange(files);
         return items;
     }
 
@@ -118,10 +118,9 @@ public sealed class FileSystemService : IFileSystemService
 
         try
         {
-            var dirInfo = new DirectoryInfo(sanitized);
-            if (!dirInfo.Exists) return false;
-
-            return dirInfo.EnumerateDirectories()
+            // No separate existence check: a missing folder throws an IOException below, and
+            // this runs once per folder-tree child (one network round trip less for each).
+            return new DirectoryInfo(sanitized).EnumerateDirectories()
                 .Any(d => !d.Attributes.HasFlag(FileAttributes.System)
                     && (showHidden || !d.Attributes.HasFlag(FileAttributes.Hidden)));
         }
@@ -952,7 +951,7 @@ public sealed class FileSystemService : IFileSystemService
         ItemType = FileSystemItemType.Directory,
         DateModified = dir.LastWriteTime,
         DateCreated = dir.CreationTime,
-        ShellTypeName = ShellFileInfoHelper.TryGetTypeName(dir.FullName, FileSystemItemType.Directory) ?? string.Empty,
+        ShellTypeName = ShellFileInfoHelper.GetListingTypeName(dir.FullName, FileSystemItemType.Directory, dir.Attributes) ?? string.Empty,
         Attributes = dir.Attributes
     };
 
@@ -965,7 +964,7 @@ public sealed class FileSystemService : IFileSystemService
         Extension = file.Extension,
         DateModified = file.LastWriteTime,
         DateCreated = file.CreationTime,
-        ShellTypeName = ShellFileInfoHelper.TryGetTypeName(file.FullName, FileSystemItemType.File) ?? string.Empty,
+        ShellTypeName = ShellFileInfoHelper.GetListingTypeName(file.FullName, FileSystemItemType.File, file.Attributes) ?? string.Empty,
         Attributes = file.Attributes
     };
 

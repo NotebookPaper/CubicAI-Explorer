@@ -171,9 +171,11 @@ internal static class Program
             Run("properties command", failures, () => TestPropertiesCommand(tempRoot));
             Run("bookmark properties sanitize invalid paths", failures, TestBookmarkPropertiesSanitizeInvalidPaths);
             Run("shell properties retrieval", failures, () => TestShellProperties(tempRoot));
+            Run("big folder: type names from the cache", failures, () => TestBigFolderTypeNames(tempRoot));
         }
         finally
         {
+            ReleaseBigFolder();
             TryDelete(tempRoot);
         }
 
@@ -4830,6 +4832,95 @@ internal static class Program
                 PumpDispatcher();
             }
         });
+    }
+
+    // --- Big-folder speed (network shares): 5000 sub-folders + 2000 files ---
+
+    private const int BigFolderSubfolderCount = 5000;
+    private static readonly string[] BigFolderExtensions = [".txt", ".jpg", ".exe", ".lnk", ".zip", ".cubicsmoke", ""];
+    private const int BigFolderFilesPerExtension = 286;
+    private static string? _bigFolder;
+
+    // Built once and shared by the big-folder tests (they only read it).
+    private static string GetBigFolder(string root)
+    {
+        if (_bigFolder != null)
+            return _bigFolder;
+
+        var folder = CreateCleanSubdir(root, "big_folder");
+        for (var i = 0; i < BigFolderSubfolderCount; i++)
+            Directory.CreateDirectory(Path.Combine(folder, $"Folder {i:D4}"));
+
+        // Sub-folders of a few children, for the folder tree's "has sub-folders" check.
+        Directory.CreateDirectory(Path.Combine(folder, "Folder 0000", "child"));
+        Directory.CreateDirectory(Path.Combine(folder, "Folder 0007", "child"));
+        File.WriteAllText(Path.Combine(folder, "Folder 0001", "only a file.txt"), "x");
+
+        // A read-only folder is one the shell may give its own icon/type (desktop.ini).
+        new DirectoryInfo(Path.Combine(folder, "Folder 0002")).Attributes |= FileAttributes.ReadOnly;
+
+        foreach (var extension in BigFolderExtensions)
+        {
+            for (var i = 0; i < BigFolderFilesPerExtension; i++)
+                File.WriteAllText(Path.Combine(folder, $"file {i:D3}{extension}"), "x");
+        }
+
+        return _bigFolder = folder;
+    }
+
+    // A read-only folder cannot be deleted with the rest of the temp tree.
+    private static void ReleaseBigFolder()
+    {
+        try
+        {
+            if (_bigFolder != null)
+                new DirectoryInfo(Path.Combine(_bigFolder, "Folder 0002")).Attributes &= ~FileAttributes.ReadOnly;
+        }
+        catch
+        {
+            // ignore cleanup failures in temp paths
+        }
+    }
+
+    private static void TestBigFolderTypeNames(string root)
+    {
+        var folder = GetBigFolder(root);
+        var fs = new FileSystemService();
+        var expectedCount = BigFolderSubfolderCount + BigFolderExtensions.Length * BigFolderFilesPerExtension;
+
+        var lookupsBefore = ShellFileInfoHelper.TypeNameShellLookups;
+        var listTimer = System.Diagnostics.Stopwatch.StartNew();
+        var items = fs.GetDirectoryContents(folder);
+        listTimer.Stop();
+        var lookups = ShellFileInfoHelper.TypeNameShellLookups - lookupsBefore;
+
+        Assert(items.Count == expectedCount, $"Expected {expectedCount} items, got {items.Count}.");
+        Assert(items.Take(BigFolderSubfolderCount).All(static i => i.ItemType == FileSystemItemType.Directory)
+            && items.Skip(BigFolderSubfolderCount).All(static i => i.ItemType == FileSystemItemType.File),
+            "Folders should still be listed before files.");
+
+        // One shell call per extension, one for plain folders, one for the read-only folder.
+        Assert(lookups <= BigFolderExtensions.Length + 2,
+            $"Listing {items.Count} items should need at most {BigFolderExtensions.Length + 2} shell type lookups, made {lookups}.");
+
+        lookupsBefore = ShellFileInfoHelper.TypeNameShellLookups;
+        fs.GetDirectoryContents(folder);
+        Assert(ShellFileInfoHelper.TypeNameShellLookups - lookupsBefore <= 1,
+            "A second listing should take every type name from the cache (bar the read-only folder).");
+
+        // The shown text must be exactly what the old per-item lookup returned.
+        var perItemTimer = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var item in items)
+        {
+            var perItem = ShellFileInfoHelper.TryGetTypeName(item.FullPath, item.ItemType) ?? string.Empty;
+            Assert(string.Equals(item.ShellTypeName, perItem, StringComparison.Ordinal),
+                $"Type of '{item.Name}' changed: cached '{item.ShellTypeName}', per-item lookup '{perItem}'.");
+        }
+        perItemTimer.Stop();
+
+        Console.WriteLine($"  TIMING big folder ({items.Count} items): listing with cached type names "
+            + $"{listTimer.ElapsedMilliseconds} ms ({lookups} shell lookups); "
+            + $"the old per-item type lookups alone {perItemTimer.ElapsedMilliseconds} ms");
     }
 
     private static string CreateCleanSubdir(string root, string name)

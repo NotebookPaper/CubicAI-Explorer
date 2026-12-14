@@ -1093,7 +1093,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                             Extension = file.Extension,
                             DateModified = file.LastWriteTime,
                             DateCreated = file.CreationTime,
-                            ShellTypeName = ShellFileInfoHelper.TryGetTypeName(file.FullName, FileSystemItemType.File) ?? string.Empty,
+                            ShellTypeName = ShellFileInfoHelper.GetListingTypeName(file.FullName, FileSystemItemType.File, file.Attributes) ?? string.Empty,
                             Attributes = file.Attributes
                         });
                     }
@@ -1118,7 +1118,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                             ItemType = FileSystemItemType.Directory,
                             DateModified = dir.LastWriteTime,
                             DateCreated = dir.CreationTime,
-                            ShellTypeName = ShellFileInfoHelper.TryGetTypeName(dir.FullName, FileSystemItemType.Directory) ?? string.Empty,
+                            ShellTypeName = ShellFileInfoHelper.GetListingTypeName(dir.FullName, FileSystemItemType.Directory, dir.Attributes) ?? string.Empty,
                             Attributes = dir.Attributes
                         });
                     }
