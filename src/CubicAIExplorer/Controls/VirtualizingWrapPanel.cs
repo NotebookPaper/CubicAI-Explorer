@@ -152,9 +152,13 @@ public sealed class VirtualizingWrapPanel : VirtualizingPanel, IScrollInfo
         {
             case NotifyCollectionChangedAction.Remove:
             case NotifyCollectionChangedAction.Replace:
-            case NotifyCollectionChangedAction.Move:
                 if (args.ItemUICount > 0)
                     RemoveInternalChildRange(args.Position.Index, args.ItemUICount);
+                break;
+            case NotifyCollectionChangedAction.Move:
+                // Position is where the item went; its container was at OldPosition.
+                if (args.ItemUICount > 0)
+                    RemoveInternalChildRange(args.OldPosition.Index, args.ItemUICount);
                 break;
             case NotifyCollectionChangedAction.Reset:
                 // New content (another folder, a new sort): start at the top and size the
