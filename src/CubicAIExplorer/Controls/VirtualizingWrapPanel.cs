@@ -161,6 +161,10 @@ public sealed class VirtualizingWrapPanel : VirtualizingPanel, IScrollInfo
                 // items again. The base class has already dropped the old containers.
                 _offset = default;
                 _itemSize = default;
+                // Tell the ScrollViewer now: when the new content has the same extent (a new
+                // sort, F5) the measure pass sees nothing changed and would leave it showing
+                // the old offset.
+                ScrollOwner?.InvalidateScrollInfo();
                 break;
         }
     }
