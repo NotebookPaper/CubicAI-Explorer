@@ -173,6 +173,7 @@ internal static class Program
             Run("shell properties retrieval", failures, () => TestShellProperties(tempRoot));
             Run("big folder: type names from the cache", failures, () => TestBigFolderTypeNames(tempRoot));
             Run("big folder: one icon lookup for plain folders", failures, () => TestBigFolderIcons(tempRoot));
+            Run("big folder: list filled with one reset", failures, () => TestBigFolderSingleReset(tempRoot));
             Run("big folder: folder tree expansion", failures, () => TestBigFolderTreeExpansion(tempRoot));
             Run("folder tree shows children before slow sub-folder checks finish", failures, () => TestFolderTreeSlowExpanderChecks(tempRoot));
         }
@@ -4988,6 +4989,92 @@ internal static class Program
         {
             ShellIconConverter.IconService = previousService;
         }
+    }
+
+    private static void TestBigFolderSingleReset(string root)
+    {
+        var folder = GetBigFolder(root);
+        var expectedCount = BigFolderSubfolderCount + BigFolderExtensions.Length * BigFolderFilesPerExtension;
+        var vm = new FileListViewModel(new FileSystemService(), new FakeClipboardService());
+
+        var resets = 0;
+        var otherChanges = 0;
+        var countsAtReset = new List<int>();
+        vm.Items.CollectionChanged += (_, e) =>
+        {
+            if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+            {
+                resets++;
+                countsAtReset.Add(vm.Items.Count);
+            }
+            else
+            {
+                otherChanges++;
+            }
+        };
+
+        void ExpectChanges(string what, params int[] expectedCountsAtReset)
+        {
+            Assert(otherChanges == 0, $"{what}: the list should never be filled item by item ({otherChanges} single-item changes).");
+            Assert(countsAtReset.SequenceEqual(expectedCountsAtReset),
+                $"{what}: expected resets at counts [{string.Join(", ", expectedCountsAtReset)}], got [{string.Join(", ", countsAtReset)}].");
+            resets = 0;
+            countsAtReset.Clear();
+        }
+
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        vm.LoadDirectory(folder);
+        var loadMs = timer.ElapsedMilliseconds;
+        Assert(vm.Items.Count == expectedCount && vm.ItemCount == expectedCount, $"Expected {expectedCount} listed items, got {vm.Items.Count}.");
+        ExpectChanges("First load", expectedCount);
+
+        // Default order: folders first, each part in natural name order.
+        Assert(vm.Items[0].Name == "Folder 0000" && vm.Items[BigFolderSubfolderCount - 1].Name == $"Folder {BigFolderSubfolderCount - 1:D4}",
+            "Folders should be listed first, in natural name order.");
+        Assert(vm.Items[BigFolderSubfolderCount].ItemType == FileSystemItemType.File, "Files should follow the folders.");
+
+        // Sorting empties the list (which drops the selection, as before) and refills it at once.
+        timer.Restart();
+        vm.ToggleSort(FileListSortMode.Name);
+        var sortMs = timer.ElapsedMilliseconds;
+        Assert(vm.IsSortDescending && vm.Items[0].Name == $"Folder {BigFolderSubfolderCount - 1:D4}", "Descending name sort should reverse the folders.");
+        ExpectChanges("Sort", 0, expectedCount);
+        vm.ToggleSort(FileListSortMode.Name);
+        ExpectChanges("Sort back", 0, expectedCount);
+
+        timer.Restart();
+        vm.FilterText = "Folder 004";
+        var filterMs = timer.ElapsedMilliseconds;
+        Assert(vm.Items.Count == 10 && vm.Items.All(static i => i.Name.StartsWith("Folder 004", StringComparison.Ordinal)),
+            $"The name filter should leave the 10 matching folders, left {vm.Items.Count}.");
+        ExpectChanges("Filter", 0, 10);
+
+        vm.FilterText = "no such name";
+        Assert(vm.Items.Count == 0, "A filter that matches nothing should empty the list.");
+        ExpectChanges("Filter to nothing", 0);
+
+        vm.FilterText = string.Empty;
+        ExpectChanges("Filter cleared", expectedCount);
+
+        // Reloading the same folder (Refresh): emptied when the load starts, filled when it is done.
+        vm.LoadDirectory(folder);
+        Assert(vm.Items.Count == expectedCount, "Refresh should list the folder again.");
+        ExpectChanges("Refresh", 0, expectedCount);
+
+        // Folder Up selects the folder that was just left.
+        vm.LoadDirectory(Path.Combine(folder, "Folder 0007"));
+        ExpectChanges("Enter sub-folder", 0, 1);
+        vm.LoadDirectory(folder);
+        Assert(vm.SelectedItem?.Name == "Folder 0007", "Going back up should select the folder just left.");
+        ExpectChanges("Back up", 0, expectedCount);
+
+        vm.SearchText = "file 00";
+        vm.ExecuteSearchSync();
+        Assert(vm.IsShowingSearchResults && vm.Items.Count == 10 * BigFolderExtensions.Length,
+            $"Search should list {10 * BigFolderExtensions.Length} files, listed {vm.Items.Count}.");
+        ExpectChanges("Search results", 0, 10 * BigFolderExtensions.Length);
+
+        Console.WriteLine($"  TIMING big folder list ({expectedCount} items, no UI attached): load {loadMs} ms, sort {sortMs} ms, filter {filterMs} ms");
     }
 
     private static void TestBigFolderTreeExpansion(string root)
