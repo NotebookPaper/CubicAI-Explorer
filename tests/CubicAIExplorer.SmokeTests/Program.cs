@@ -176,6 +176,7 @@ internal static class Program
             Run("big folder: list filled with one reset", failures, () => TestBigFolderSingleReset(tempRoot));
             Run("big folder: folder tree expansion", failures, () => TestBigFolderTreeExpansion(tempRoot));
             Run("folder tree shows children before slow sub-folder checks finish", failures, () => TestFolderTreeSlowExpanderChecks(tempRoot));
+            Run("folder tree: a reload during the sub-folder checks still checks every child", failures, () => TestFolderTreeReloadDuringExpanderChecks(tempRoot));
             Run("big folder: Details / List / Tiles only build the rows in view", failures, () => TestBigFolderViewsVirtualized(tempRoot));
         }
         finally
@@ -5137,6 +5138,40 @@ internal static class Program
 
         Console.WriteLine($"  TIMING slow tree ({childCount} children, {fs.HasSubDirectoriesDelayMs} ms per check): shown after {shownAfter} ms "
             + $"with {checkedWhenShown} checked, settled after {timer.ElapsedMilliseconds} ms");
+    }
+
+    // A tree folder whose "has sub-folders" checks are slow, as on a network share: the first
+    // and the last child have a sub-folder, the others are empty.
+    private static (FolderTreeNodeViewModel Node, RecordingFileSystemService Fs) CreateSlowTree(string root, string name, int childCount)
+    {
+        var folder = CreateCleanSubdir(root, name);
+        for (var i = 0; i < childCount; i++)
+            Directory.CreateDirectory(Path.Combine(folder, $"Folder {i:D3}"));
+        Directory.CreateDirectory(Path.Combine(folder, "Folder 000", "child"));
+        Directory.CreateDirectory(Path.Combine(folder, $"Folder {childCount - 1:D3}", "child"));
+
+        var fs = new RecordingFileSystemService(new FileSystemService()) { HasSubDirectoriesDelayMs = 5 };
+        return (FolderTreeNodeViewModel.CreateDriveNode(fs, name, folder), fs);
+    }
+
+    private static void TestFolderTreeReloadDuringExpanderChecks(string root)
+    {
+        const int childCount = 300;
+        var (node, fs) = CreateSlowTree(root, "slow_tree_reload", childCount);
+
+        Task.Run(node.LoadChildrenAsync).GetAwaiter().GetResult();
+        Assert(Volatile.Read(ref fs.HasSubDirectoriesCallCount) < childCount, "The background checks should still be running.");
+
+        // What toggling Show Hidden does. It interrupts the running check; the children it
+        // keeps must still be checked.
+        Task.Run(node.ReloadChildrenAsync).GetAwaiter().GetResult();
+        Assert(node.Children.Count == childCount, "The reload should keep all children.");
+
+        bool Settled() => node.Children.Count(static c => c.Children.Count > 0) == 2;
+        WaitFor(Settled, 60000);
+        Assert(Settled(), "Children kept by a reload should still lose their expander once checked.");
+        Assert(node.Children[0].Children.Count == 1 && node.Children[^1].Children.Count == 1,
+            "Folders with sub-folders should keep their expander.");
     }
 
     private static void TestBigFolderViewsVirtualized(string root)
