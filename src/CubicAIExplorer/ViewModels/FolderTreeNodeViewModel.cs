@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -13,6 +14,13 @@ public partial class FolderTreeNodeViewModel : ObservableObject
     private readonly Func<bool>? _showHiddenProvider;
     private bool _hasLoadedChildren;
     private bool _isLoadingChildren;
+    private int _childListVersion;
+
+    // Time the first listing may spend finding out which children have sub-folders. On a local
+    // disk every child is checked well within it; on a network share (one or more round trips
+    // per child) the rest is checked in the background after the children are already shown.
+    private const int ExpanderCheckBudgetMs = 200;
+    private const int ExpanderCheckBatchSize = 32;
 
     [ObservableProperty]
     private string _name = string.Empty;
@@ -91,6 +99,7 @@ public partial class FolderTreeNodeViewModel : ObservableObject
                 .ToDictionary(c => c.FullPath, StringComparer.OrdinalIgnoreCase);
 
             Children.Clear();
+            var toCheck = new List<FolderTreeNodeViewModel>();
             foreach (var (dir, hasSubdirs) in subdirs)
             {
                 if (previous.TryGetValue(dir.FullPath, out var existing))
@@ -101,9 +110,14 @@ public partial class FolderTreeNodeViewModel : ObservableObject
                 }
                 else
                 {
-                    Children.Add(CreateChildNode(dir, hasSubdirs));
+                    var child = CreateChildNode(dir, hasSubdirs);
+                    Children.Add(child);
+                    if (hasSubdirs == null)
+                        toCheck.Add(child);
                 }
             }
+
+            _ = CheckExpandersAsync(toCheck, ++_childListVersion);
         }
         finally
         {
@@ -126,15 +140,61 @@ public partial class FolderTreeNodeViewModel : ObservableObject
     private static FolderTreeNodeViewModel CreatePlaceholder(IFileSystemService fs)
         => new(fs) { Name = "Loading...", IsPlaceholder = true };
 
-    private List<(FileSystemItem Item, bool HasSubdirs)> LoadChildEntries()
+    // HasSubdirs is null for the children there was no time to check (see ExpanderCheckBudgetMs).
+    private List<(FileSystemItem Item, bool? HasSubdirs)> LoadChildEntries()
     {
         var showHidden = ShowHidden;
-        return _fileSystemService.GetSubDirectories(FullPath, showHidden)
-            .Select(dir => (dir, _fileSystemService.HasSubDirectories(dir.FullPath, showHidden)))
-            .ToList();
+        var subdirs = _fileSystemService.GetSubDirectories(FullPath, showHidden);
+        var entries = new List<(FileSystemItem Item, bool? HasSubdirs)>(subdirs.Count);
+        var timer = Stopwatch.StartNew();
+        foreach (var dir in subdirs)
+        {
+            bool? hasSubdirs = timer.ElapsedMilliseconds < ExpanderCheckBudgetMs
+                ? _fileSystemService.HasSubDirectories(dir.FullPath, showHidden)
+                : null;
+            entries.Add((dir, hasSubdirs));
+        }
+
+        return entries;
     }
 
-    private FolderTreeNodeViewModel CreateChildNode(FileSystemItem dir, bool hasSubdirs)
+    // Children that could not be checked in time start with an expander (as Explorer does for
+    // network folders) and lose it here if they turn out to have no sub-folders, so the tree
+    // ends up exactly as if every child had been checked before it was shown.
+    private async Task CheckExpandersAsync(List<FolderTreeNodeViewModel> nodes, int version)
+    {
+        if (nodes.Count == 0)
+            return;
+
+        var showHidden = ShowHidden;
+        try
+        {
+            foreach (var batch in nodes.Chunk(ExpanderCheckBatchSize))
+            {
+                var hasSubdirs = await Task.Run(() => batch
+                    .AsParallel().AsOrdered().WithDegreeOfParallelism(4)
+                    .Select(node => _fileSystemService.HasSubDirectories(node.FullPath, showHidden))
+                    .ToArray());
+
+                // The child list was reloaded meanwhile; that reload does its own checks.
+                if (version != _childListVersion)
+                    return;
+
+                for (var i = 0; i < batch.Length; i++)
+                {
+                    var node = batch[i];
+                    if (!hasSubdirs[i] && !node._hasLoadedChildren && !node.IsExpanded)
+                        node.Children.Clear();
+                }
+            }
+        }
+        catch
+        {
+            // Best effort: an expander that should have gone goes when the node is expanded.
+        }
+    }
+
+    private FolderTreeNodeViewModel CreateChildNode(FileSystemItem dir, bool? hasSubdirs)
     {
         var child = new FolderTreeNodeViewModel(_fileSystemService, _showHiddenProvider)
         {
@@ -142,18 +202,24 @@ public partial class FolderTreeNodeViewModel : ObservableObject
             FullPath = dir.FullPath,
             Attributes = dir.Attributes
         };
-        if (hasSubdirs)
+        if (hasSubdirs != false)
             child.Children.Add(CreatePlaceholder(_fileSystemService));
         return child;
     }
 
-    private void PopulateChildren(List<(FileSystemItem Item, bool HasSubdirs)> subdirs)
+    private void PopulateChildren(List<(FileSystemItem Item, bool? HasSubdirs)> subdirs)
     {
         Children.Clear();
 
+        var toCheck = new List<FolderTreeNodeViewModel>();
         foreach (var (dir, hasSubdirs) in subdirs)
         {
-            Children.Add(CreateChildNode(dir, hasSubdirs));
+            var child = CreateChildNode(dir, hasSubdirs);
+            Children.Add(child);
+            if (hasSubdirs == null)
+                toCheck.Add(child);
         }
+
+        _ = CheckExpandersAsync(toCheck, ++_childListVersion);
     }
 }

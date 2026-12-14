@@ -173,6 +173,8 @@ internal static class Program
             Run("shell properties retrieval", failures, () => TestShellProperties(tempRoot));
             Run("big folder: type names from the cache", failures, () => TestBigFolderTypeNames(tempRoot));
             Run("big folder: one icon lookup for plain folders", failures, () => TestBigFolderIcons(tempRoot));
+            Run("big folder: folder tree expansion", failures, () => TestBigFolderTreeExpansion(tempRoot));
+            Run("folder tree shows children before slow sub-folder checks finish", failures, () => TestFolderTreeSlowExpanderChecks(tempRoot));
         }
         finally
         {
@@ -4988,6 +4990,63 @@ internal static class Program
         }
     }
 
+    private static void TestBigFolderTreeExpansion(string root)
+    {
+        var folder = GetBigFolder(root);
+        var node = FolderTreeNodeViewModel.CreateDriveNode(new FileSystemService(), "big", folder);
+
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        Task.Run(node.LoadChildrenAsync).GetAwaiter().GetResult();
+        var shownAfter = timer.ElapsedMilliseconds;
+
+        Assert(node.Children.Count == BigFolderSubfolderCount, $"Expected {BigFolderSubfolderCount} tree children, got {node.Children.Count}.");
+        Assert(node.Children[0].Name == "Folder 0000" && node.Children[^1].Name == $"Folder {BigFolderSubfolderCount - 1:D4}",
+            "Tree children should keep their natural name order.");
+
+        // Only the two folders that have a sub-folder keep an expander (a placeholder child).
+        bool Settled() => node.Children.Count(static c => c.Children.Count > 0) == 2;
+        WaitFor(Settled, 60000);
+        var settledAfter = timer.ElapsedMilliseconds;
+        Assert(Settled(), "Only folders with sub-folders should end up with an expander.");
+        Assert(node.Children[0].Children.Count == 1 && node.Children[7].Children.Count == 1,
+            "The folders that have sub-folders should keep their expander.");
+        Assert(node.Children[1].Children.Count == 0, "A folder holding only files should not have an expander.");
+
+        Console.WriteLine($"  TIMING big folder tree ({BigFolderSubfolderCount} children): shown after {shownAfter} ms, expanders settled after {settledAfter} ms");
+    }
+
+    private static void TestFolderTreeSlowExpanderChecks(string root)
+    {
+        // Stands in for a network share: every "has sub-folders" check takes a while.
+        const int childCount = 300;
+        var folder = CreateCleanSubdir(root, "slow_tree");
+        for (var i = 0; i < childCount; i++)
+            Directory.CreateDirectory(Path.Combine(folder, $"Folder {i:D3}"));
+        Directory.CreateDirectory(Path.Combine(folder, "Folder 000", "child"));
+        Directory.CreateDirectory(Path.Combine(folder, $"Folder {childCount - 1:D3}", "child"));
+
+        var fs = new RecordingFileSystemService(new FileSystemService()) { HasSubDirectoriesDelayMs = 5 };
+        var node = FolderTreeNodeViewModel.CreateDriveNode(fs, "slow", folder);
+
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        Task.Run(node.LoadChildrenAsync).GetAwaiter().GetResult();
+        var shownAfter = timer.ElapsedMilliseconds;
+        var checkedWhenShown = Volatile.Read(ref fs.HasSubDirectoriesCallCount);
+
+        Assert(node.Children.Count == childCount, "All children should be listed without waiting for every check.");
+        Assert(checkedWhenShown < childCount,
+            $"The children should be shown before all {childCount} slow checks are done ({checkedWhenShown} were).");
+
+        bool Settled() => node.Children.Count(static c => c.Children.Count > 0) == 2;
+        WaitFor(Settled, 60000);
+        Assert(Settled(), "Expanders of folders without sub-folders should be removed once checked.");
+        Assert(node.Children[0].Children.Count == 1 && node.Children[^1].Children.Count == 1,
+            "Folders with sub-folders should keep their expander.");
+
+        Console.WriteLine($"  TIMING slow tree ({childCount} children, {fs.HasSubDirectoriesDelayMs} ms per check): shown after {shownAfter} ms "
+            + $"with {checkedWhenShown} checked, settled after {timer.ElapsedMilliseconds} ms");
+    }
+
     private static byte[] GetPixels(BitmapSource image)
     {
         var converted = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
@@ -5183,7 +5242,16 @@ internal static class Program
         public IReadOnlyList<FileSystemItem> GetDrives() => _inner.GetDrives();
         public IReadOnlyList<FileSystemItem> GetDirectoryContents(string path, bool showHidden = false) => _inner.GetDirectoryContents(path, showHidden);
         public IReadOnlyList<FileSystemItem> GetSubDirectories(string path, bool showHidden = false) => _inner.GetSubDirectories(path, showHidden);
-        public bool HasSubDirectories(string path, bool showHidden = false) => _inner.HasSubDirectories(path, showHidden);
+        public int HasSubDirectoriesDelayMs { get; set; }
+        public int HasSubDirectoriesCallCount;
+
+        public bool HasSubDirectories(string path, bool showHidden = false)
+        {
+            Interlocked.Increment(ref HasSubDirectoriesCallCount);
+            if (HasSubDirectoriesDelayMs > 0)
+                Thread.Sleep(HasSubDirectoriesDelayMs);
+            return _inner.HasSubDirectories(path, showHidden);
+        }
         public IReadOnlyList<string> GetFiles(string path, bool showHidden = false) => _inner.GetFiles(path, showHidden);
         public string GetDisplayName(string path) => _inner.GetDisplayName(path);
         public string? ResolveDirectoryPath(string path) => _inner.ResolveDirectoryPath(path);
