@@ -226,6 +226,31 @@ Needs a Windows test (pass 4) — all of it is XAML that only the build has seen
   build a 5000-folder + 2002-file temp folder once (a few seconds) and print `TIMING` lines — worth pasting back.
   They compare every cached type name and the shared folder icon against the old per-item lookup, so a mismatch
   there is a real "it looks different" finding, not a test bug.
+- **Review fixes (2026-12-14, `086af6c`..`bd9e9b1`; built only, the tree part also run on Linux against a fake slow
+  share)** — one check per fix:
+  - *Tiles scroll bar* (`086af6c`): scroll halfway down a big folder in Tiles, then click the current sort again
+    (Arrange By) or press F5 — the list jumps to the top **and the scroll bar thumb goes to the top with it**.
+  - *Tiles keyboard* (`17c4d91`): End, Home, Shift+End, Shift+Home, PgDn held down, and typing the first letters of a
+    name far down the list — the target tile is scrolled into view, focused and selected (Shift: the whole range).
+    Enter a sub-folder far down a big folder and press Backspace — the folder just left is selected and visible
+    even though the list was only just refilled. `BringIndexIntoView` now forces a layout (`UpdateLayout`) before
+    and after scrolling; if holding an arrow key in Tiles feels slower than in Details, that is where to look.
+  - *Junctions / mount points* (`801e363`): a junction (`mklink /J`), a folder symlink, a volume mounted in a folder
+    and a OneDrive folder show their real icon (shortcut overlay, drive icon) and type again, in the file list
+    and the tree; they are looked up one by one, as read-only / system folders are.
+  - *Tree, Show Hidden mid-check* (`761c55b`, `bd9e9b1`): expand the big share folder in the tree and, while expanders
+    are still disappearing, toggle Show Hidden Files — afterwards only folders with sub-folders have a + box
+    (before: the ones not reached yet kept a + for good). Toggling it when nothing is running should cause no
+    burst of network traffic for the folders already shown.
+  - *Tree, browse away mid-check* (`3d2e448`): expand the big share folder, then at once browse to another drive (the
+    branch collapses) — the checks stop after the batch in flight (at most 32 folders; watch the network in
+    Resource Monitor). Expand the folder again: the remaining + boxes sort themselves out. Same after Tools →
+    Map / Disconnect Network Drive, which rebuilds the tree.
+  - *Move* (`260bacb`): nothing to see — no code moves items in the list today.
+  - Three smoke tests were added or extended (`folder tree: a reload during ...`, `folder tree: collapsing
+    stops ...`, plain-folder attributes in `big folder: one icon lookup ...`); not run under Windows yet. The
+    two tree tests use 5 ms-per-check fake delays and fixed waits, so a failure on a very slow or very busy
+    machine may be timing — rerun before believing it.
 
 ## Pass 5 — second code review
 
