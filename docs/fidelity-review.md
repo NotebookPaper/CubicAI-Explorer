@@ -94,6 +94,7 @@ Everything marked FIXED compiles with 0 warnings / 0 errors, but please eyeball 
 - **Menus (#24)**: View → Arrange By shows the current sort column checked and re-sorts ascending when another is picked (column header arrows follow); View → Always On Top keeps the window above others; Tools → Map Network Drive / Disconnect Network Drive open the Windows dialogs and the drive bar updates afterwards.
 - **Column widths (#25)**: with no saved column layout (delete `DetailsColumns` from `settings.json`), Details opens with Name 241 / Size 96 / Item type 120 / Date modified 130 and the date is not cut off.
 - **Smoke tests**: `./scripts/run-tier1-smoke-tests.ps1` has not been run since the layout change (it needs WPF). The interaction tests drive the real bookmark tree and tab strip, both of which were re-templated, so run it before merging. Pass 3 adds two things they may notice: a plain click on a bookmark now navigates, and tabs have a fitted width (the overflow test's 13 tabs in a 720px window still overflow at the 90px minimum).
+- **Crash fixes (2026-12-16)**: the two reported crashes (right-click menu, copying folders across a network) have exact repro steps in "Crash fixes (2026-12-16)" below. Walk those first.
 
 ## Code review (pass 2)
 
@@ -373,6 +374,90 @@ a fake file system (1000 children at 3 ms per check: shown after 0.2 s instead o
 8.0 sources (`VirtualizingPanel.OnItemsChangedInternal`, `Panel.ResetChildren`, `Selector.OnItemsChanged`,
 `ItemsControl.OnBringItemIntoView`, `ItemsPresenter` → `HookupScrollingComponents`). **Nothing was run under
 WPF, and no smoke test was run** — the Windows items are in "Needs a Windows test" above.
+
+## Crash fixes (2026-12-16)
+
+Two reports from daily use on Windows, no stack trace: (1) right-clicking folders / items, for example to create a
+new folder, closes the program; (2) copying folders across a network closes the program. Found by reading the code
+on Linux; nothing here has been run under WPF.
+
+### What was wrong
+
+| # | Commit | Defect | Status |
+|---|--------|--------|--------|
+| 0 | `155d507` | No `DispatcherUnhandledException` / `AppDomain.UnhandledException` / `UnobservedTaskException` handler anywhere: any unhandled exception closed the window silently. Now logged to `%LOCALAPPDATA%\CubicAIExplorer\crash.log`; a UI-thread exception shows a message box with the log path and the app keeps running. | groundwork |
+| 1 | `40c779e`, `a5fc2cc` | Shell context menu (`ShellContextMenuHelper`, on by default): `IContextMenu2` / `IContextMenu3` were declared without repeating their base interface's methods, so `HandleMenuMsg` / `HandleMenuMsg2` called vtable slot 3 = `QueryContextMenu`. The window hook sent **every** window message there while the menu was open. Also: PIDLs freed twice when a multi-selection item failed to parse; a leaked `IContextMenu` reference on the background menu; the list did not reload after a shell command; a selection spanning folders could resolve to a same-named file in the wrong folder. | defect CONFIRMED from code |
+| 2 | `0eff736` | Dropping onto the folder tree blocked the UI thread on the copy, and the copy reports progress with `Dispatcher.Invoke`: a guaranteed deadlock (window stops responding) on every tree drop. | defect CONFIRMED from code |
+| 3 | `1423cb1` | Copying / moving a folder into itself or a subfolder recursed without end (stack overflow with short names = process gone with no error). A folder copy that failed half-way did not say a partial folder was left. | defect CONFIRMED from code |
+| 4 | `832cf2f` | The app's own pane menu (shown when the shell menu is off or cannot be built): "New" had no submenu and did nothing. | defect CONFIRMED from code |
+
+Crash 1's cause is confirmed as a defect; that it is the exact failure David saw is not proven without his stack
+trace, but it sits on the path of every right-click. Crash 2 is **suspected** only: the managed copy path already
+turned I/O errors into failed results, so the candidates are the tree-drop deadlock (#2), Copy / Paste done through
+the broken right-click menu (#1), and the missing handler (#0). If it still happens, `crash.log` now says why.
+
+A native crash inside a shell extension cannot be caught by the handler and leaves no `crash.log` entry. In that case:
+Event Viewer → Windows Logs → Application → the "Application Error" / ".NET Runtime" entries at the time of the
+crash (faulting module name and exception code are what matters).
+
+### Needs a Windows test — crash 1 (right-click)
+
+Preferences → "Use shell context menu" is on (the default) unless a step says otherwise.
+
+1. Open a local folder. Right-click the **empty area** of the file list. The Windows menu appears. Hover **New**: the
+   submenu fills (Folder, Shortcut, Text Document, ...). Pick **Folder**: the folder is created and appears in the
+   list without pressing F5. (Before: this is where it closed.)
+2. Right-click a **folder** in the list: menu appears; hover **Send to** and **Open with** (on a file): both submenus
+   fill, icons draw. Pick **Properties**: the properties sheet opens.
+3. Right-click a file → **Copy**; right-click the empty area → **Paste**: the copy appears after the list reloads
+   (a long paste finishes after the reload: press F5).
+4. Right-click a file → **Delete**, confirm: the file leaves the list.
+5. Select **three or more** items, right-click one: the menu applies to all of them.
+6. Run a search across sub-folders (Ctrl+F), select results from **different** folders, right-click: the app's own
+   menu appears instead of the shell menu (the shell needs one parent folder) and nothing crashes. (Before: this
+   freed memory twice, or acted on a same-named file in the first item's folder.)
+7. Right-click a folder in the **folder tree**, and a **drive** in the tree: no crash (a drive root falls back to no
+   shell menu; that gap is old).
+8. Repeat step 1 in a **network folder** and in the **right pane** of dual-pane mode.
+9. Open and dismiss the menu (Esc, click elsewhere) twenty times in a row, moving the mouse over the submenus:
+   the window keeps repainting and reacting.
+10. Preferences → switch "Use shell context menu" **off**. Right-click the empty area → **New** → **Folder**: the
+    New-folder dialog opens, the folder is created and listed. Switch the setting back on.
+
+### Needs a Windows test — crash 2 (network folder copy)
+
+Use a share you can write to, and a test folder of a few hundred MB with sub-folders.
+
+1. **Copy / paste**: select the folder, Ctrl+C, browse to the share, Ctrl+V. The status bar shows the operation, the
+   window stays responsive, the folder appears, the status reads `Copied 1 item(s)`.
+2. **Other direction**: copy a folder from the share to a local folder the same way.
+3. **Right-click route**: right-click the folder → Copy, browse to the share, right-click the empty area → Paste
+   (this is Windows' own copy with its progress window).
+4. **Drag onto the folder tree**: drag the folder from the file list onto a folder of the mapped network drive in
+   the tree, holding **Ctrl** (without Ctrl a tree drop moves). (Before: the window froze here, every time.)
+5. **Drag onto the file list / a tab** showing the share, and between the two panes in dual-pane mode.
+6. **Failure half-way**: start a large folder copy to the share and disconnect the network (or open one of the
+   source files exclusively, or make one unreadable). Expected: no crash; a message "Completed with 1 failure(s) ...
+   First failure: <folder>: Copy stopped part-way, the destination folder is incomplete. <reason and file>"; status
+   `Failed 1`. Other items of the same paste are still copied.
+7. **Access denied**: paste a folder into a share folder you may not write to: a failure message, no crash.
+8. **Into itself**: copy a folder, open it, paste: "The destination folder is the source folder or one of its
+   subfolders." and nothing is created.
+9. **Cancel**: only stops between top-level items; a single large folder cannot be cancelled mid-way (old limit).
+10. If anything closes or shows "An unexpected error occurred": send `%LOCALAPPDATA%\CubicAIExplorer\crash.log`.
+
+### Noticed, not changed
+
+- `FileListViewModel.ImportDroppedFiles` / `DeletePaths` (the blocking wrappers) are still public and still deadlock
+  if called on the UI thread; only the smoke tests call them now.
+- A tree drop **moves** unless Ctrl is held, also onto another drive; the file list copies an outside drag by default.
+- The pane menu's "Open with... (Tools)" has the same never-filled submenu "New" had.
+- Folder copies report progress and honour Cancel per top-level item only.
+- A drive root gets no shell menu (`ShowContextMenu` parses a child name relative to a parent, and a root has none).
+- `PathSecurityHelper.SanitizePath` turns `\\?\UNC\server\share` into a non-rooted path and rejects it.
+- Smoke tests added (not run; they need Windows): crash log, context-menu interface layout, folder copy failing
+  part-way, copy / move into itself, new folder listed and selectable. The smoke-test project is **not** in the
+  solution: build it with `dotnet build tests/CubicAIExplorer.SmokeTests/CubicAIExplorer.SmokeTests.csproj`.
 
 ## Notes for whoever resumes this
 

@@ -48,6 +48,14 @@ Continue in `C:\dev\CubicAI_rewrite` on `CubicAIExplorer.sln`.
   - Six new smoke tests (`big folder: ...`, `folder tree shows children ...`) build a 5000-folder temp folder and print `TIMING` lines; they have not been run. The Tiles panel is the piece most likely to need a fix on Windows.
   - Review fixes (Neon review verified by Ember, `086af6c`..`bd9e9b1`): the Tiles panel tells the ScrollViewer when new content resets the offset, `BringIndexIntoView` lays out before and after scrolling, a Move removes the container at its old position; reparse-point folders (junctions, mount points) are no longer "plain"; the folder tree re-checks children a reload interrupted (`_expanderUnchecked`), stops the background checks of a collapsed branch or a rebuilt tree (`StopExpanderChecks`) and resumes them on expand, and a reload no longer checks the children it keeps. Tree `Children` are still added one by one (left alone). Windows checks: "Review fixes" bullet under "Needs a Windows test" in `docs/fidelity-review.md`.
 
+- **Branch `fable-fidelity`: crash fixes** (2026-12-16; not merged, not yet run on Windows)
+  - Reports: right-clicking folders / items (e.g. to create a new folder) closes the program; copying folders across a network closes the program. No stack trace was available.
+  - `155d507` global crash handler: unhandled exceptions are written to `%LOCALAPPDATA%\CubicAIExplorer\crash.log`; UI-thread ones show a message box and the app keeps running.
+  - `40c779e` shell context menu: the `IContextMenu2/3` declarations called `QueryContextMenu` instead of `HandleMenuMsg(2)` for every window message while the menu was open; PIDL double free; list reloads after a shell command. `a5fc2cc` shell menu only for selections inside one folder.
+  - `0eff736` dropping onto the folder tree deadlocked the UI thread against the copy. `1423cb1` copying / moving a folder into itself recursed without end; a partial folder copy now says so. `832cf2f` the app's own pane menu "New" was an empty submenu.
+  - Crash 1: defect confirmed from code. Crash 2: suspected (three candidates). Repro steps and what was left alone: `docs/fidelity-review.md`, "Crash fixes (2026-12-16)".
+  - Five new smoke tests, built but not run (the smoke-test project is not part of the solution; build it separately).
+
 - **Spec 023: Code Review Fixes v2** (New in this session)
   - Fixed advanced-search hidden/system inclusion semantics, the saved-search replay navigation race, and folder-tree sync overlap/path-prefix bugs.
   - Hardened single-instance IPC payload handling, zip extraction directory checks, bookmark-properties path sanitization, shell-context-menu static state, and external-tool argument quoting.
