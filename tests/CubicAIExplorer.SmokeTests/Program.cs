@@ -36,6 +36,11 @@ internal static class Program
             Run("folder copy that fails part-way is reported, not thrown", failures, () => TestFolderCopyFailureIsReported(tempRoot));
             Run("folder copy / move into itself is refused", failures, () => TestFolderTransferIntoItselfIsRefused(tempRoot));
             Run("new folder shows in the list and can be selected", failures, () => TestNewFolderListedAndSelectable(tempRoot));
+            Run("folder tree: a folder created / renamed / deleted in the file list shows in the tree", failures, () => TestFolderTreeFollowsFileListOperations(tempRoot));
+            Run("folder tree: a move updates both folders' nodes, undo puts them back", failures, () => TestFolderTreeFollowsMoveAndUndo(tempRoot));
+            Run("folder tree: F5 picks up folders changed outside the app", failures, () => TestFolderTreeFollowsRefresh(tempRoot));
+            Run("folder tree: a reload keeps the node objects that stay", failures, () => TestFolderTreeReloadKeepsNodes(tempRoot));
+            Run("bookmarks: a freshly created folder can be bookmarked (tree node path, Ctrl+B)", failures, () => TestBookmarkFreshFolder(tempRoot));
             Run("undo copy", failures, () => TestUndoCopy(tempRoot));
             Run("undo move", failures, () => TestUndoMove(tempRoot));
             Run("undo permanent delete", failures, () => TestUndoPermanentDelete(tempRoot));
@@ -182,11 +187,6 @@ internal static class Program
             Run("folder tree: a reload during the sub-folder checks still checks every child", failures, () => TestFolderTreeReloadDuringExpanderChecks(tempRoot));
             Run("folder tree: collapsing stops the sub-folder checks, expanding resumes them", failures, () => TestFolderTreeCollapseStopsExpanderChecks(tempRoot));
             Run("big folder: Details / List / Tiles only build the rows in view", failures, () => TestBigFolderViewsVirtualized(tempRoot));
-            Run("folder tree: a folder created / renamed / deleted in the file list shows in the tree", failures, () => TestFolderTreeFollowsFileListOperations(tempRoot));
-            Run("folder tree: a move updates both folders' nodes, undo puts them back", failures, () => TestFolderTreeFollowsMoveAndUndo(tempRoot));
-            Run("folder tree: F5 picks up folders changed outside the app", failures, () => TestFolderTreeFollowsRefresh(tempRoot));
-            Run("folder tree: a reload keeps the node objects that stay", failures, () => TestFolderTreeReloadKeepsNodes(tempRoot));
-            Run("bookmarks: a freshly created folder can be bookmarked (tree node path, Ctrl+B)", failures, () => TestBookmarkFreshFolder(tempRoot));
             Run("crash log records the exception chain and appends", failures, () => TestCrashLogRecordsExceptionChain(tempRoot));
             Run("shell context menu COM interfaces use the right vtable slots", failures, TestShellContextMenuVtableSlots);
         }
@@ -5334,6 +5334,10 @@ internal static class Program
         return node;
     }
 
+    // Also lets the dispatcher run, should an earlier test have created the WPF application.
+    private static void WaitForTree(Func<bool> condition, int timeoutMs = 2000) =>
+        WaitFor(() => { DoEvents(); return condition(); }, timeoutMs);
+
     private static string[] TreeChildNames(FolderTreeNodeViewModel node) =>
         node.Children.ToList().Where(static c => !c.IsPlaceholder).Select(static c => c.Name).ToArray();
 
@@ -5343,10 +5347,13 @@ internal static class Program
         var vm = new MainViewModel(new FileSystemService(), new FakeClipboardService());
         vm.NavigateToPath(folder);
         FolderTreeNodeViewModel? node = null;
-        WaitFor(() =>
+        WaitForTree(() =>
         {
             node = FindTreeNode(vm, folder);
-            return node is { IsExpanded: true } && TreeChildNames(node).SequenceEqual(expectedChildren);
+            // Expanded without the "Loading..." placeholder: the node's own listing is done.
+            return node is { IsExpanded: true }
+                && node.Children.ToList().All(static c => !c.IsPlaceholder)
+                && TreeChildNames(node).SequenceEqual(expectedChildren);
         }, 10000);
         Assert(node != null && TreeChildNames(node).SequenceEqual(expectedChildren),
             $"The tree should show the folder with its sub-folders [{string.Join(", ", expectedChildren)}] before the test starts.");
@@ -5364,32 +5371,33 @@ internal static class Program
         var alpha = node.Children[0];
 
         fileList.NewFolderWithHistory("Mike");
-        WaitFor(() => TreeChildNames(node).Length == 3);
+        WaitForTree(() => TreeChildNames(node).Length == 3);
         Assert(TreeChildNames(node).SequenceEqual(["Alpha", "Mike", "Zulu"]),
             $"The new folder should appear in the tree in name order, was [{string.Join(", ", TreeChildNames(node))}].");
         Assert(ReferenceEquals(node.Children[0], alpha), "The nodes that were already there should be kept, not rebuilt.");
         var mike = node.Children[1];
         Assert(string.Equals(mike.FullPath, Path.Combine(folder, "Mike"), StringComparison.OrdinalIgnoreCase),
             "The new node should carry the new folder's path.");
-        WaitFor(() => mike.Children.Count == 0, 5000);
+        WaitForTree(() => mike.Children.Count == 0, 5000);
         Assert(mike.Children.Count == 0, "An empty new folder should end up without an expander.");
 
         // A file is not a folder: the tree must not change.
         fileList.NewFileWithHistory("note.txt");
-        WaitFor(() => fileList.Items.Any(static i => i.Name == "note.txt"));
+        WaitForTree(() => fileList.Items.Any(static i => i.Name == "note.txt"));
         Assert(TreeChildNames(node).Length == 3, "Creating a file should not add a tree node.");
 
+        WaitForTree(() => fileList.Items.Any(static i => i.Name == "Mike"));
         fileList.RenameItem(fileList.Items.Single(static i => i.Name == "Mike"), "Bravo");
-        WaitFor(() => TreeChildNames(node).Contains("Bravo"));
+        WaitForTree(() => TreeChildNames(node).Contains("Bravo"));
         Assert(TreeChildNames(node).SequenceEqual(["Alpha", "Bravo", "Zulu"]),
             $"A renamed folder should be renamed (and re-sorted) in the tree, was [{string.Join(", ", TreeChildNames(node))}].");
 
         fileList.UndoCommand.Execute(null);
-        WaitFor(() => TreeChildNames(node).Contains("Mike"));
+        WaitForTree(() => TreeChildNames(node).Contains("Mike"));
         Assert(TreeChildNames(node).SequenceEqual(["Alpha", "Mike", "Zulu"]), "Undoing the rename should rename the tree node back.");
 
         fileList.DeletePaths([Path.Combine(folder, "Mike")], permanentDelete: true, promptUser: false);
-        WaitFor(() => TreeChildNames(node).Length == 2);
+        WaitForTree(() => TreeChildNames(node).Length == 2);
         Assert(TreeChildNames(node).SequenceEqual(["Alpha", "Zulu"]), "A deleted folder should disappear from the tree.");
         Assert(ReferenceEquals(node.Children[0], alpha), "Deleting one folder should leave the other nodes alone.");
     }
@@ -5402,12 +5410,12 @@ internal static class Program
         var (vm, node) = OpenFolderWithTree(folder, "Moved", "Target");
         var fileList = vm.ActiveTab!.FileList;
         var targetNode = node.Children[1];
-        WaitFor(() => targetNode.Children.Count == 0, 5000);
+        WaitForTree(() => targetNode.Children.Count == 0, 5000);
         Assert(targetNode.Children.Count == 0, "The empty target folder should start without an expander.");
 
         // What dropping "Moved" onto "Target" (in the list or in the tree) does.
         fileList.ImportDroppedFiles([moved], target, moveFiles: true);
-        WaitFor(() => TreeChildNames(node).Length == 1 && targetNode.Children.Count == 1, 5000);
+        WaitForTree(() => TreeChildNames(node).Length == 1 && targetNode.Children.Count == 1, 5000);
         Assert(TreeChildNames(node).SequenceEqual(["Target"]), "The moved folder should leave its old place in the tree.");
         Assert(ReferenceEquals(node.Children[0], targetNode), "The target's node should be kept.");
         Assert(targetNode.Children.Count == 1, "The target folder now has a sub-folder and should gain an expander.");
@@ -5416,7 +5424,7 @@ internal static class Program
         Assert(TreeChildNames(targetNode).SequenceEqual(["Moved"]), "Expanding the target should show the moved folder.");
 
         fileList.UndoCommand.Execute(null);
-        WaitFor(() => TreeChildNames(node).Length == 2 && TreeChildNames(targetNode).Length == 0, 5000);
+        WaitForTree(() => TreeChildNames(node).Length == 2 && TreeChildNames(targetNode).Length == 0, 5000);
         Assert(TreeChildNames(node).SequenceEqual(["Moved", "Target"]), "Undoing the move should put the folder back in the tree.");
         Assert(TreeChildNames(targetNode).Length == 0, "Undoing the move should take the folder out of the (loaded) target node.");
     }
@@ -5435,7 +5443,7 @@ internal static class Program
         Assert(TreeChildNames(node).SequenceEqual(["Gone", "Stays"]), "Nothing watches the disk: the tree is unchanged until a refresh.");
 
         vm.ActiveTab!.FileList.RefreshCommand.Execute(null);
-        WaitFor(() => TreeChildNames(node).SequenceEqual(["Arrived", "Stays"]));
+        WaitForTree(() => TreeChildNames(node).SequenceEqual(["Arrived", "Stays"]));
         Assert(TreeChildNames(node).SequenceEqual(["Arrived", "Stays"]),
             $"F5 should bring the tree in line with the folder, was [{string.Join(", ", TreeChildNames(node))}].");
         Assert(ReferenceEquals(node.Children[1], stays), "F5 should keep the nodes of folders that are still there.");
@@ -5475,7 +5483,7 @@ internal static class Program
         var folder = CreateCleanSubdir(root, "tree_bookmark");
         var (vm, node) = OpenFolderWithTree(folder);
         vm.ActiveTab!.FileList.NewFolderWithHistory("Fresh");
-        WaitFor(() => TreeChildNames(node).Length == 1);
+        WaitForTree(() => TreeChildNames(node).Length == 1);
         Assert(TreeChildNames(node).SequenceEqual(["Fresh"]), "The new folder should have a tree node.");
         var fresh = node.Children[0];
 
