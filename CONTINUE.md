@@ -56,6 +56,12 @@ Continue in `C:\dev\CubicAI_rewrite` on `CubicAIExplorer.sln`.
   - Crash 1: defect confirmed from code. Crash 2: suspected (three candidates). Repro steps and what was left alone: `docs/fidelity-review.md`, "Crash fixes (2026-12-16)".
   - Five new smoke tests, built but not run (the smoke-test project is not part of the solution; build it separately).
 
+- **Branch `fable-fidelity`: folder tree follows file operations** (2026-12-16; not merged, not yet run on Windows)
+  - Report: a newly created folder never showed in the folder tree (so it could not be bookmarked from there). The file list re-listed itself after every operation; the tree was never told.
+  - `b282a79` tree node: `SyncChildren` (takes a listing already made, no disk access), `RefreshAsync` (one listing if loaded, else one expander check), and `ReloadChildrenAsync` now merges instead of clear + refill. `b41197f` wiring: `FileListViewModel.DirectoryListed` / `OtherFoldersChanged` -> `MainViewModel.OnFileListDirectoryListed` / `RefreshFolderTreeFolders`.
+  - Covers new folder, rename, delete, paste / drop / move (both ends), undo / redo, Drop Stack; F5 and browsing pick up outside changes. No `FileSystemWatcher`.
+  - Five new smoke tests, built but not run. The node logic was run on Linux against a temp folder. Windows steps and what was left alone: `docs/fidelity-review.md`, "Folder tree refresh (2026-12-16)".
+
 - **Spec 023: Code Review Fixes v2** (New in this session)
   - Fixed advanced-search hidden/system inclusion semantics, the saved-search replay navigation race, and folder-tree sync overlap/path-prefix bugs.
   - Hardened single-instance IPC payload handling, zip extraction directory checks, bookmark-properties path sanitization, shell-context-menu static state, and external-tool argument quoting.

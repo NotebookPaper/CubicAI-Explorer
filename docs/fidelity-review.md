@@ -459,6 +459,78 @@ Use a share you can write to, and a test folder of a few hundred MB with sub-fol
   part-way, copy / move into itself, new folder listed and selectable. The smoke-test project is **not** in the
   solution: build it with `dotnet build tests/CubicAIExplorer.SmokeTests/CubicAIExplorer.SmokeTests.csproj`.
 
+## Folder tree refresh (2026-12-16)
+
+Report (0.2.161): "When I create a new folder, it does not show up in the FOLDER window where the directory tree is
+shown. I want to take the new folder I created and add it to the bookmarks, but I don't see it." Found by reading the
+code on Linux; nothing here has been run under WPF.
+
+### What was wrong
+
+Every file-list operation (New folder, rename, delete, paste, drop, undo / redo) ends by re-listing the file list's
+own folder, and nothing ever told the folder tree. A tree node read its folder once, when it was first expanded; the
+only later re-read in the whole app was for the Show Hidden setting. So a folder created, renamed, moved or deleted
+stayed wrong in the tree until the app was restarted.
+
+### What changed
+
+- **Same folder, no extra disk access.** `FileListViewModel` raises `DirectoryListed` (path + the sub-folders of the
+  listing it just made) after every load. `MainViewModel` hands those to the tree node of that folder
+  (`FolderTreeNodeViewModel.SyncChildren`): missing nodes are removed, new ones inserted in name order, the rest are
+  left untouched (they keep their loaded children, expansion and selection). A node that was never expanded only gains
+  or loses its `+`. This covers New folder, rename, delete, paste, the shell menu's New, undo / redo — and **F5 and
+  browsing**, so changes made outside the app show up when the folder is re-listed. A new node starts with a `+` and
+  loses it after one background sub-folder check (the existing `CheckExpandersAsync`); that check is the only network
+  access the tree adds.
+- **Other folders an operation touched** (the folder a move came from, the folder dropped onto in the list or the
+  tree, the folders of an undo / redo, Drop Stack transfers): `OtherFoldersChanged` -> `RefreshAsync` on that
+  folder's node, *if the tree has it*: one listing when the node is loaded, one sub-folder check when it is not
+  (that is how a drop target gains its `+`). Folders the tree has not loaded cost nothing.
+- `ReloadChildrenAsync` (Show Hidden toggle, and now `RefreshAsync`) merges instead of clearing and refilling the
+  child list. A clear removes the selected node's container, and the TreeView then selects its parent — which this
+  window treats as "browse there".
+- **No `FileSystemWatcher`.** Changes made outside the app appear on F5 or on browsing to the folder, not live.
+  A watcher on a share is unreliable (dropped notifications, buffer overflows) and keeps a handle open per folder.
+
+### Needs a Windows test
+
+1. Expand a folder in the tree, open it. File -> New -> Folder (also: right-click -> New -> Folder from the shell
+   menu). Expected: the folder appears in the tree at once, in name order, the tree does not scroll or collapse, the
+   current folder stays selected. For a moment the new node may show a `+`, then lose it.
+2. Right-click the new node in the tree -> **Add to Bookmarks**: a bookmark for it appears. Open the new folder,
+   **Ctrl+B**: a bookmark for it appears too.
+3. Create a folder inside a folder that had no `+` in the tree (open the empty folder, create one): its node now
+   shows the new child / a `+`.
+4. Rename a folder in the list (F2): the tree node is renamed and re-sorted. Ctrl+Z: named back.
+5. Delete a folder (Del, and Shift+Del): the node goes. Ctrl+Z after Shift+Del: it comes back.
+6. Copy a folder, paste it into the same folder and into another one; cut / paste a folder to another folder: the
+   tree shows the copy, and a moved folder leaves its old parent if that parent is expanded in the tree.
+7. Drag a folder from the list onto a folder in the list, and onto a tree node: the target gains a `+` (or the
+   child, if it was expanded). **Watch here**: the tree must not jump to another folder and the file list must not
+   browse away while the tree updates.
+8. Outside the app (Explorer): create and delete a folder in the folder being shown. Nothing changes until **F5**;
+   then the tree matches. Browsing away and back does the same.
+9. Tools -> toggle Show Hidden with a deep folder open: hidden folders come and go in the tree and the current
+   folder **stays selected** (the reload used to rebuild the list).
+10. On the 1000-folder share: open it, create a folder. The tree must add the one node without re-reading or
+   flickering; F5 there must not restart a visible wave of `+` signs (only new folders are checked).
+11. Dual pane: create a folder in the right pane; the tree node of that folder (if loaded) gets it too.
+
+### Noticed, not changed
+
+- Other **tabs** (and the other pane) showing the same folder are not re-listed after an operation; only the Drop
+  Stack and split / join refresh them (`RefreshOpenPanesForDirectories`).
+- A folder kept by a refresh is not re-checked for sub-folders: if a folder gets its first sub-folder *outside* the
+  app, its `+` appears only when it is browsed to. Checking would be one network hit per child on every F5.
+- If a listing fails (share dropped) the file list shows an empty folder, and the tree node now loses its children
+  with it; the next successful listing brings them back.
+- Creating a folder in the instant its tree node is still doing its first listing can be missed (the sync is skipped
+  while the node loads); F5 fixes it.
+- The blocking history actions (undo / redo run file moves on the UI thread) are as before.
+- Smoke tests added (not run; they need Windows): `folder tree: a folder created / renamed / deleted ...`,
+  `... a move updates both folders' nodes, undo puts them back`, `... F5 picks up folders changed outside the app`,
+  `... a reload keeps the node objects that stay`, `bookmarks: a freshly created folder can be bookmarked`.
+
 ## Notes for whoever resumes this
 
 - Build check used throughout: `dotnet build CubicAIExplorer.sln -p:EnableWindowsTargeting=true`.
