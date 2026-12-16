@@ -229,6 +229,20 @@ public partial class MainWindow : Window
         }
     }
 
+    // Every key press passes here after the control with the focus has had it and before
+    // the window's key bindings (the file commands) get it. A text box takes the editing
+    // keys it can use itself; the ones it leaves - F2, Ctrl+D, and whatever else it may
+    // decline - stop here instead of renaming, duplicating or deleting files.
+    private void RootPanel_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.FocusedElement is not (TextBoxBase or PasswordBox))
+            return;
+
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (TextBoxKeys.BelongsToTextBox(key, Keyboard.Modifiers))
+            e.Handled = true;
+    }
+
     private WindowState _stateBeforeFullscreen;
     private WindowStyle _styleBeforeFullscreen;
     private bool _isFullscreen;

@@ -197,7 +197,7 @@
         <KeyBinding Key="F8" Command="{Binding TogglePreviewCommand}" />
     </Window.InputBindings>
 
-    <DockPanel Background="{StaticResource ClassicChromeBrush}">
+    <DockPanel Background="{StaticResource ClassicChromeBrush}" KeyDown="RootPanel_KeyDown">
         <!-- Menu bar: same menus, order and captions as the original; rewrite-only commands are slotted in beside their nearest relatives -->
         <Menu DockPanel.Dock="Top">
             <MenuItem Header="_File">

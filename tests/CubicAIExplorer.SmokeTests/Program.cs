@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using CubicAIExplorer;
@@ -82,6 +83,7 @@ internal static class Program
             Run("extract archive command", failures, () => TestExtractArchiveCommand(tempRoot));
             Run("extract archive custom destination", failures, () => TestExtractArchiveCustomDestination(tempRoot));
             Run("browse archive request", failures, () => TestBrowseArchiveRequest(tempRoot));
+            Run("text boxes: editing keys stay with the text, global shortcuts stay with the window", failures, TestTextBoxKeyRouting);
             Run("zip: opening it or Open in Explorer starts Explorer on the zip", failures, () => TestZipOpensInExplorer(tempRoot));
             Run("zip: Explorer is started with the quoted path", failures, TestExplorerOpenStartInfo);
             Run("archive browser filter", failures, TestArchiveBrowserFilter);
@@ -1098,6 +1100,70 @@ internal static class Program
         Assert(request != null, "Browse archive should raise an archive browse request.");
         Assert(request!.Entries.Any(entry => entry.FullName == "docs/readme.txt"),
             "Browse archive should include the archive entry listing.");
+    }
+
+    // With the caret in a text box (address bar, filter, search, rename) the keys the main
+    // window binds to file commands must not reach the files. The window bindings are read
+    // from MainWindow.xaml, so a shortcut added there later is checked too.
+    private static void TestTextBoxKeyRouting()
+    {
+        const ModifierKeys none = ModifierKeys.None;
+        const ModifierKeys ctrl = ModifierKeys.Control;
+        const ModifierKeys shift = ModifierKeys.Shift;
+
+        (Key Key, ModifierKeys Modifiers, string What)[] textKeys =
+        [
+            (Key.C, ctrl, "Ctrl+C"), (Key.X, ctrl, "Ctrl+X"), (Key.V, ctrl, "Ctrl+V"), (Key.A, ctrl, "Ctrl+A"),
+            (Key.Z, ctrl, "Ctrl+Z"), (Key.Y, ctrl, "Ctrl+Y"), (Key.Z, ctrl | shift, "Ctrl+Shift+Z"),
+            (Key.Insert, ctrl, "Ctrl+Insert"), (Key.Insert, shift, "Shift+Insert"),
+            (Key.Delete, none, "Delete"), (Key.Delete, shift, "Shift+Delete"), (Key.Delete, ctrl, "Ctrl+Delete"),
+            (Key.Back, none, "Backspace"), (Key.Back, ctrl, "Ctrl+Backspace"),
+            (Key.Home, none, "Home"), (Key.End, shift, "Shift+End"),
+            (Key.Left, none, "Left"), (Key.Right, ctrl | shift, "Ctrl+Shift+Right"), (Key.Up, none, "Up"), (Key.Down, none, "Down"),
+            (Key.F2, none, "F2"), (Key.D, ctrl, "Ctrl+D")
+        ];
+        foreach (var (key, modifiers, what) in textKeys)
+            Assert(TextBoxKeys.BelongsToTextBox(key, modifiers), $"{what} in a text box should stay with the text.");
+
+        (Key Key, ModifierKeys Modifiers, string What)[] windowKeys =
+        [
+            (Key.T, ctrl, "Ctrl+T"), (Key.W, ctrl, "Ctrl+W"), (Key.L, ctrl, "Ctrl+L"), (Key.F, ctrl, "Ctrl+F"),
+            (Key.F4, none, "F4"), (Key.F5, none, "F5"), (Key.F6, none, "F6"), (Key.F11, none, "F11"),
+            (Key.Left, ModifierKeys.Alt, "Alt+Left"), (Key.Right, ModifierKeys.Alt, "Alt+Right"),
+            (Key.D, ModifierKeys.Alt, "Alt+D"), (Key.Return, ModifierKeys.Alt, "Alt+Enter"),
+            (Key.Return, none, "Enter"), (Key.Escape, none, "Escape"), (Key.Tab, none, "Tab"),
+            (Key.D, none, "the letter D"), (Key.C, shift, "a capital C")
+        ];
+        foreach (var (key, modifiers, what) in windowKeys)
+            Assert(!TextBoxKeys.BelongsToTextBox(key, modifiers), $"{what} should not be held back by a text box.");
+
+        // The window's own bindings: none that works on the selected files may get a key
+        // typed into a text box.
+        string[] fileCommands =
+        [
+            "CopyCommand", "CutCommand", "PasteCommand", "DeleteCommand", "PermanentDeleteCommand", "RenameCommand",
+            "UndoCommand", "RedoCommand", "SelectAllCommand", "NavigateUpCommand", "DuplicateCommand"
+        ];
+        var xaml = File.ReadAllText(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "CubicAIExplorer", "MainWindow.xaml")));
+        var bindings = System.Text.RegularExpressions.Regex.Matches(
+            xaml, "<KeyBinding Key=\"(?<key>\\w+)\"(?: Modifiers=\"(?<mods>[\\w+]+)\")? Command=\"\\{Binding (?<command>[\\w.]+)\\}\"");
+        Assert(bindings.Count >= 30, $"Expected the window's key bindings in MainWindow.xaml, found {bindings.Count}.");
+        var checkedBindings = 0;
+        foreach (System.Text.RegularExpressions.Match binding in bindings)
+        {
+            var command = binding.Groups["command"].Value.Split('.').Last();
+            if (!fileCommands.Contains(command))
+                continue;
+
+            var key = (Key)new KeyConverter().ConvertFromInvariantString(binding.Groups["key"].Value)!;
+            var modifiers = binding.Groups["mods"].Success
+                ? (ModifierKeys)new ModifierKeysConverter().ConvertFromInvariantString(binding.Groups["mods"].Value)!
+                : ModifierKeys.None;
+            Assert(TextBoxKeys.BelongsToTextBox(key, modifiers),
+                $"{binding.Groups["mods"].Value} {key} runs {command} on the files; in a text box it should stay with the text.");
+            checkedBindings++;
+        }
+        Assert(checkedBindings >= 14, $"Expected at least 14 file-command key bindings, checked {checkedBindings}.");
     }
 
     // A zip is not browsed in the app: opening it (double-click / Enter / Open) hands it
