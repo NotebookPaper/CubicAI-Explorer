@@ -882,6 +882,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         tab.FileList.FilterHistoryEntryAdded += OnFilterHistoryEntryAdded;
         tab.PropertyChanged += OnTabPropertyChanged;
         tab.FileList.PropertyChanged += OnFileListPropertyChanged;
+        tab.FileList.DirectoryListed += OnFileListDirectoryListed;
+        tab.FileList.OtherFoldersChanged += OnFileListOtherFoldersChanged;
     }
 
     private void DetachTab(TabViewModel tab)
@@ -890,6 +892,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         tab.FileList.FilterHistoryEntryAdded -= OnFilterHistoryEntryAdded;
         tab.PropertyChanged -= OnTabPropertyChanged;
         tab.FileList.PropertyChanged -= OnFileListPropertyChanged;
+        tab.FileList.DirectoryListed -= OnFileListDirectoryListed;
+        tab.FileList.OtherFoldersChanged -= OnFileListOtherFoldersChanged;
         tab.Dispose();
     }
 
@@ -2085,6 +2089,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
             RefreshOpenPanesForDirectories(refreshedDirectories);
+            RefreshFolderTreeFolders(refreshedDirectories);
 
             StatusText = BuildDropStackTransferSummary(moveItems, transferResults);
         }
@@ -3543,6 +3548,38 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (showHiddenChanged)
             RefreshFolderTreeForHiddenChange();
+    }
+
+    // The file list just read a folder (after one of its own operations, F5, or browsing):
+    // the tree node of that folder takes over the sub-folders of that listing.
+    private void OnFileListDirectoryListed(object? sender, DirectoryListedEventArgs e)
+    {
+        // The listing must have been made with the tree's own hidden-files setting.
+        if (sender is FileListViewModel fileList && fileList.ShowHiddenFiles != _userSettings.ShowHiddenFiles)
+            return;
+
+        FindFolderTreeNode(e.Path)?.SyncChildren(e.Folders);
+    }
+
+    private void OnFileListOtherFoldersChanged(object? sender, IReadOnlyList<string> folders)
+    {
+        RefreshFolderTreeFolders(folders);
+    }
+
+    private void RefreshFolderTreeFolders(IEnumerable<string> folders)
+    {
+        foreach (var folder in folders)
+            _ = FindFolderTreeNode(folder)?.RefreshAsync();
+    }
+
+    // Only looks at nodes the tree already has; loads nothing.
+    private FolderTreeNodeViewModel? FindFolderTreeNode(string path)
+    {
+        var node = FolderTreeRoots.FirstOrDefault(root => IsSameOrChildPath(root.FullPath, path));
+        while (node != null && !IsSameOrChildPath(path, node.FullPath))
+            node = node.Children.FirstOrDefault(child => !child.IsPlaceholder && IsSameOrChildPath(child.FullPath, path));
+
+        return node;
     }
 
     private void RefreshFolderTreeForHiddenChange()

@@ -163,6 +163,12 @@ public partial class FileListViewModel : ObservableObject, IDisposable
     public event EventHandler<ArchiveBrowseRequest>? ArchiveBrowseRequested;
     public event EventHandler<string>? FilterHistoryEntryAdded;
 
+    /// <summary>The folder was just read from disk; carries its sub-folders (for the folder tree).</summary>
+    public event EventHandler<DirectoryListedEventArgs>? DirectoryListed;
+
+    /// <summary>A file operation changed folders other than the one shown here.</summary>
+    public event EventHandler<IReadOnlyList<string>>? OtherFoldersChanged;
+
     public FileListViewModel(
         IFileSystemService fileSystemService,
         IClipboardService clipboardService,
@@ -400,6 +406,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             _allItems = items.ToList();
             ApplyFilter();
             SelectFolderJustLeft();
+            RaiseDirectoryListed(path);
         }
         catch (OperationCanceledException)
         {
@@ -420,6 +427,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             _allItems = items.ToList();
             ApplyFilter();
             SelectFolderJustLeft();
+            RaiseDirectoryListed(path);
         }
         catch (OperationCanceledException)
         {
@@ -455,6 +463,27 @@ public partial class FileListViewModel : ObservableObject, IDisposable
         ItemCount = 0;
         UpdateSelectionStatus();
         return true;
+    }
+
+    private void RaiseDirectoryListed(string path)
+    {
+        DirectoryListed?.Invoke(this, new DirectoryListedEventArgs(
+            path,
+            _allItems.Where(static item => item.ItemType == FileSystemItemType.Directory).ToArray()));
+    }
+
+    // The folder shown here is left out: every operation re-lists it, which raises DirectoryListed.
+    private void RaiseOtherFoldersChanged(IEnumerable<string?> folders)
+    {
+        var current = CurrentPath.TrimEnd('\\');
+        var others = folders
+            .Where(static folder => !string.IsNullOrWhiteSpace(folder))
+            .Select(static folder => folder!)
+            .Where(folder => !string.Equals(folder.TrimEnd('\\'), current, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (others.Length > 0)
+            OtherFoldersChanged?.Invoke(this, others);
     }
 
     private string? _folderJustLeft;
@@ -618,7 +647,8 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                 "Undo New Folder",
                 () => _fileSystemService.DeleteFiles([createdPath], permanentDelete: true),
                 "Redo New Folder",
-                () => _fileSystemService.CreateFolder(parentPath, folderName));
+                () => _fileSystemService.CreateFolder(parentPath, folderName),
+                [parentPath]);
             Refresh();
         }
         catch (Exception ex)
@@ -775,6 +805,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             operation.UndoAction();
             _redoStack.Push(operation);
             Refresh();
+            RaiseOtherFoldersChanged(operation.Folders ?? []);
         }
         catch (Exception ex)
         {
@@ -800,6 +831,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             operation.RedoAction();
             _undoStack.Push(operation);
             Refresh();
+            RaiseOtherFoldersChanged(operation.Folders ?? []);
         }
         catch (Exception ex)
         {
@@ -1724,7 +1756,8 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                 {
                     _fileSystemService.RenameFile(previousPath, nextName);
                     UpdateManualSortName(previousName, nextName);
-                });
+                },
+                [Path.GetDirectoryName(previousPath)]);
             Refresh();
         }
         catch (Exception ex)
@@ -1829,6 +1862,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             SetTransferSummary(BuildTransferSummary(moveFiles ? "Moved" : "Copied", transferResults));
             ShowTransferIssues(transferResults, errorTitle);
             Refresh();
+            RaiseOtherFoldersChanged(GetTransferFolders(distinctPaths, destinationPath, moveFiles));
             return transferResults.Any(static result => result.Status == FileTransferStatus.Success)
                 ? transferResults
                 : [];
@@ -1837,6 +1871,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
         {
             SetTransferSummary($"{(moveFiles ? "Move" : "Copy")} canceled");
             Refresh();
+            RaiseOtherFoldersChanged(GetTransferFolders(distinctPaths, destinationPath, moveFiles));
             return [];
         }
         catch (Exception ex)
@@ -1844,6 +1879,14 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             _dialogService.ShowMessage($"Operation failed: {ex.Message}", errorTitle, System.Windows.MessageBoxImage.Error);
             return [];
         }
+    }
+
+    // The destination, and for a move the folders the items came from.
+    private static IEnumerable<string?> GetTransferFolders(IEnumerable<string> sourcePaths, string destinationPath, bool moveFiles)
+    {
+        return moveFiles
+            ? sourcePaths.Select(Path.GetDirectoryName).Append(destinationPath)
+            : [destinationPath];
     }
 
     private FileTransferCollisionResolution? ResolvePasteCollisionResolution(IEnumerable<string> sourcePaths, string destinationPath)
@@ -1975,7 +2018,16 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                     if (string.IsNullOrWhiteSpace(destinationDir)) continue;
                     _fileSystemService.MoveFiles([item.SourcePath], destinationDir);
                 }
-            });
+            },
+            GetTransferFolders(undoData));
+    }
+
+    private static string?[] GetTransferFolders(IEnumerable<FileTransferResult> results)
+    {
+        return results
+            .SelectMany(static item => new[] { Path.GetDirectoryName(item.SourcePath), Path.GetDirectoryName(item.DestinationPath) })
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     private void RegisterCopyUndo(IReadOnlyList<FileTransferResult> results)
@@ -2000,7 +2052,8 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                     if (string.IsNullOrWhiteSpace(destinationDir)) continue;
                     _fileSystemService.CopyFiles([sourcePaths[i]], destinationDir);
                 }
-            });
+            },
+            destinationDirectories.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
     }
 
     private void RegisterPermanentDeleteUndo(IReadOnlyList<FileTransferResult> stagedItems)
@@ -2035,7 +2088,9 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                 {
                     _fileSystemService.MoveFiles([item.SourcePath], _undoStagingPath);
                 }
-            });
+            },
+            restoreData.Select(static item => Path.GetDirectoryName(item.SourcePath))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
     }
 
     public void DeletePaths(IEnumerable<string> paths, bool permanentDelete, bool promptUser)
@@ -2089,11 +2144,13 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             }
 
             Refresh();
+            RaiseOtherFoldersChanged(deletePaths.Select(Path.GetDirectoryName));
         }
         catch (OperationCanceledException)
         {
             SetTransferSummary("Delete canceled");
             Refresh();
+            RaiseOtherFoldersChanged(deletePaths.Select(Path.GetDirectoryName));
         }
         catch (Exception ex)
         {
@@ -2101,11 +2158,13 @@ public partial class FileListViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void PushHistory(string undoDescription, Action undoAction, string redoDescription, Action redoAction)
+    // folders: the folders the operation touches, so undo / redo can tell the folder tree.
+    private void PushHistory(string undoDescription, Action undoAction, string redoDescription, Action redoAction,
+        IReadOnlyList<string?>? folders = null)
     {
         if (_isApplyingHistory) return;
 
-        _undoStack.Push(new HistoryOperation(undoDescription, undoAction, redoDescription, redoAction));
+        _undoStack.Push(new HistoryOperation(undoDescription, undoAction, redoDescription, redoAction, folders));
         _redoStack.Clear();
         UpdateHistoryState();
     }
@@ -2129,7 +2188,8 @@ public partial class FileListViewModel : ObservableObject, IDisposable
         string UndoDescription,
         Action UndoAction,
         string RedoDescription,
-        Action RedoAction);
+        Action RedoAction,
+        IReadOnlyList<string?>? Folders = null);
 
     private sealed record SearchCriteria(
         string SearchTerm,
@@ -2247,3 +2307,5 @@ public partial class FileListViewModel : ObservableObject, IDisposable
         SaveManualSortOrder?.Invoke(CurrentPath, orderedNames);
     }
 }
+
+public sealed record DirectoryListedEventArgs(string Path, IReadOnlyList<FileSystemItem> Folders);
