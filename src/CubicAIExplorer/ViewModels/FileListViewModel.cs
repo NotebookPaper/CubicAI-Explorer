@@ -638,9 +638,16 @@ public partial class FileListViewModel : ObservableObject, IDisposable
         var dialog = new NewFolderDialog();
         if (dialog.ShowDialog() != true) return;
 
+        NewFolderWithHistory(dialog.FolderName);
+    }
+
+    public void NewFolderWithHistory(string folderNameRequested)
+    {
+        if (string.IsNullOrWhiteSpace(CurrentPath)) return;
+
         try
         {
-            var createdPath = _fileSystemService.CreateFolder(CurrentPath, dialog.FolderName);
+            var createdPath = _fileSystemService.CreateFolder(CurrentPath, folderNameRequested);
             var parentPath = Path.GetDirectoryName(createdPath) ?? CurrentPath;
             var folderName = Path.GetFileName(createdPath);
             PushHistory(
