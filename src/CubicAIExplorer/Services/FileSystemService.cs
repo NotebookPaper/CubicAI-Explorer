@@ -1080,8 +1080,14 @@ public sealed class FileSystemService : IFileSystemService
         }
     }
 
+    private const string DestinationInsideSourceMessage = "The destination folder is the source folder or one of its subfolders.";
+
     private FileTransferResult CopyDirectory(string source, string destinationDirectory, FileTransferCollisionResolution collisionResolution)
     {
+        // Copying a folder into itself never ends: every pass finds the copy it just made.
+        if (IsPathWithinDirectory(destinationDirectory, source))
+            return new FileTransferResult(source, string.Empty, IsDirectory: true, FileTransferStatus.Failed, DestinationInsideSourceMessage);
+
         var targetPath = ResolveTargetPath(destinationDirectory, source, isDirectory: true, collisionResolution, out var skipped);
         if (skipped)
             return new FileTransferResult(source, string.Empty, IsDirectory: true, FileTransferStatus.Skipped);
@@ -1100,7 +1106,11 @@ public sealed class FileSystemService : IFileSystemService
         }
         catch (Exception ex)
         {
-            return new FileTransferResult(source, targetPath, IsDirectory: true, FileTransferStatus.Failed, ex.Message);
+            // What was copied before the failure stays behind: say so, the folder looks complete otherwise.
+            var message = Directory.Exists(targetPath)
+                ? $"Copy stopped part-way, the destination folder is incomplete. {ex.Message}"
+                : ex.Message;
+            return new FileTransferResult(source, targetPath, IsDirectory: true, FileTransferStatus.Failed, message);
         }
     }
 
@@ -1130,6 +1140,10 @@ public sealed class FileSystemService : IFileSystemService
 
     private FileTransferResult MoveDirectoryEntry(string source, string destinationDirectory, FileTransferCollisionResolution collisionResolution)
     {
+        // Directory.Move refuses this, and the copy + delete fallback would copy without end.
+        if (IsPathWithinDirectory(destinationDirectory, source))
+            return new FileTransferResult(source, string.Empty, IsDirectory: true, FileTransferStatus.Failed, DestinationInsideSourceMessage);
+
         var targetPath = ResolveTargetPath(destinationDirectory, source, isDirectory: true, collisionResolution, out var skipped);
         if (skipped)
             return new FileTransferResult(source, string.Empty, IsDirectory: true, FileTransferStatus.Skipped);

@@ -33,6 +33,9 @@ internal static class Program
             Run("redo rename", failures, () => TestRedoRename(tempRoot));
             Run("multi-select copy command", failures, () => TestMultiSelectCopy(tempRoot));
             Run("drop import copy + move", failures, () => TestDropImport(tempRoot));
+            Run("folder copy that fails part-way is reported, not thrown", failures, () => TestFolderCopyFailureIsReported(tempRoot));
+            Run("folder copy / move into itself is refused", failures, () => TestFolderTransferIntoItselfIsRefused(tempRoot));
+            Run("new folder shows in the list and can be selected", failures, () => TestNewFolderListedAndSelectable(tempRoot));
             Run("undo copy", failures, () => TestUndoCopy(tempRoot));
             Run("undo move", failures, () => TestUndoMove(tempRoot));
             Run("undo permanent delete", failures, () => TestUndoPermanentDelete(tempRoot));
@@ -452,6 +455,106 @@ internal static class Program
         vm.ImportDroppedFiles([moveSource], targetDir, moveFiles: true);
         Assert(File.Exists(Path.Combine(targetDir, "move.txt")), "Drop move should create file in destination.");
         Assert(!File.Exists(moveSource), "Drop move should remove source file.");
+    }
+
+    // What a network copy does when a file is in use or access is denied half-way through a
+    // folder: the batch carries on, the failure is named, and nothing is thrown at the caller.
+    private static void TestFolderCopyFailureIsReported(string root)
+    {
+        var fs = new FileSystemService();
+        var dialogs = new RecordingDialogService();
+        var vm = new FileListViewModel(fs, new FakeClipboardService(), dialogService: dialogs);
+        var sourceDir = CreateCleanSubdir(root, "partial_src");
+        var targetDir = CreateCleanSubdir(root, "partial_dst");
+
+        var folder = Directory.CreateDirectory(Path.Combine(sourceDir, "album")).FullName;
+        File.WriteAllText(Path.Combine(folder, "a.txt"), "a");
+        var lockedFile = Path.Combine(folder, "locked.txt");
+        File.WriteAllText(lockedFile, "l");
+        var looseFile = Path.Combine(sourceDir, "loose.txt");
+        File.WriteAllText(looseFile, "ok");
+
+        vm.LoadDirectory(targetDir);
+        using (new FileStream(lockedFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            // Must complete without throwing even though one file cannot be read.
+            vm.ImportDroppedFiles([folder, looseFile], targetDir, moveFiles: false);
+
+            var direct = fs.CopyFiles([folder], CreateCleanSubdir(root, "partial_dst_direct"));
+            Assert(direct.Count == 1 && direct[0].Status == FileTransferStatus.Failed,
+                "A folder whose file cannot be read should come back as one failed result.");
+            Assert(direct[0].ErrorMessage?.Contains("locked.txt", StringComparison.OrdinalIgnoreCase) == true,
+                "The failed result should name the file that stopped the copy.");
+            Assert(direct[0].ErrorMessage?.Contains("incomplete", StringComparison.OrdinalIgnoreCase) == true,
+                "The failed result should say the destination folder is incomplete.");
+        }
+
+        Assert(File.Exists(Path.Combine(targetDir, "loose.txt")), "The rest of the batch should still be copied.");
+        Assert(File.Exists(Path.Combine(folder, "a.txt")) && File.Exists(lockedFile), "A failed copy must leave the source alone.");
+        Assert(vm.StatusMessage.Contains("Copied 1") && vm.StatusMessage.Contains("Failed 1"),
+            $"Status should count the copied and the failed item, was '{vm.StatusMessage}'.");
+        Assert(dialogs.Messages.Count == 1 && dialogs.Messages[0].Contains("album") && dialogs.Messages[0].Contains("locked.txt"),
+            "The user should get one message naming the folder and the file that failed.");
+        Assert(vm.CanUndo, "The part of the batch that was copied should still be undoable.");
+    }
+
+    private static void TestFolderTransferIntoItselfIsRefused(string root)
+    {
+        var fs = new FileSystemService();
+        var parent = CreateCleanSubdir(root, "into_itself");
+        var folder = Directory.CreateDirectory(Path.Combine(parent, "box")).FullName;
+        var inner = Directory.CreateDirectory(Path.Combine(folder, "inner")).FullName;
+        File.WriteAllText(Path.Combine(folder, "a.txt"), "a");
+
+        var intoSelf = fs.CopyFiles([folder], folder);
+        Assert(intoSelf.Count == 1 && intoSelf[0].Status == FileTransferStatus.Failed && !string.IsNullOrWhiteSpace(intoSelf[0].ErrorMessage),
+            "Copying a folder into itself should fail with a message.");
+        Assert(!Directory.Exists(Path.Combine(folder, "box")), "Copying a folder into itself should create nothing.");
+
+        var intoChild = fs.CopyFiles([folder], inner);
+        Assert(intoChild.Count == 1 && intoChild[0].Status == FileTransferStatus.Failed, "Copying a folder into its own subfolder should fail.");
+        Assert(!Directory.EnumerateFileSystemEntries(inner).Any(), "Copying a folder into its own subfolder should create nothing.");
+
+        var moveIntoChild = fs.MoveFiles([folder], inner);
+        Assert(moveIntoChild.Count == 1 && moveIntoChild[0].Status == FileTransferStatus.Failed, "Moving a folder into its own subfolder should fail.");
+        Assert(File.Exists(Path.Combine(folder, "a.txt")) && !Directory.EnumerateFileSystemEntries(inner).Any(),
+            "A refused move should leave the folder as it was.");
+
+        // A sibling whose name merely starts with the source's name is a different folder.
+        var sibling = Directory.CreateDirectory(Path.Combine(parent, "box 2")).FullName;
+        var intoSibling = fs.CopyFiles([folder], sibling);
+        Assert(intoSibling.Count == 1 && intoSibling[0].Status == FileTransferStatus.Success, "Copying into a sibling folder should work.");
+        Assert(File.Exists(Path.Combine(sibling, "box", "a.txt")), "Copying into a sibling folder should copy the contents.");
+    }
+
+    // The list is reloaded after a folder is created (by the app or by the shell menu):
+    // the new folder has to be there and selectable.
+    private static void TestNewFolderListedAndSelectable(string root)
+    {
+        var fs = new FileSystemService();
+        var vm = new FileListViewModel(fs, new FakeClipboardService());
+        var folder = CreateCleanSubdir(root, "new_folder_list");
+        File.WriteAllText(Path.Combine(folder, "existing.txt"), "x");
+
+        vm.LoadDirectory(folder);
+        Assert(vm.Items.Count == 1, "The list should start with the one existing file.");
+
+        var first = fs.CreateFolder(folder, "New folder");
+        var second = fs.CreateFolder(folder, "New folder");
+        vm.RefreshCommand.Execute(null);
+        WaitFor(() => vm.Items.Count == 3);
+
+        Assert(vm.Items.Count == 3, "Both new folders should be listed after the reload.");
+        var created = vm.Items.Single(item => string.Equals(item.FullPath, second, StringComparison.OrdinalIgnoreCase));
+        Assert(created.ItemType == FileSystemItemType.Directory && created.Name == "New folder (2)",
+            "The second new folder should be listed as a folder with its collision suffix.");
+        Assert(vm.Items.Any(item => string.Equals(item.FullPath, first, StringComparison.OrdinalIgnoreCase)),
+            "The first new folder should be listed too.");
+
+        vm.SelectedItems.Add(created);
+        vm.SelectedItem = created;
+        vm.UpdateSelectionStatus();
+        Assert(vm.SelectionCountText == "1/3 Selected", $"Selecting the new folder should count it, was '{vm.SelectionCountText}'.");
     }
 
     private static void TestCreateFolderCollision(string root)
@@ -5558,6 +5661,28 @@ internal static class Program
         var field = instance.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException($"Expected private field '{fieldName}'.");
         return field.GetValue(instance) as T;
+    }
+
+    private sealed class RecordingDialogService : IDialogService
+    {
+        public List<string> Messages { get; } = [];
+
+        public bool CanShowDialogs => false;
+
+        public void ShowMessage(string message, string title, MessageBoxImage image = MessageBoxImage.Information)
+            => Messages.Add(message);
+
+        public bool ShowConfirmation(string message, string title, MessageBoxImage image = MessageBoxImage.Question)
+            => false;
+
+        public FileTransferCollisionResolution? ShowFileConflictDialog(int conflictCount)
+            => null;
+
+        public IReadOnlyList<BatchRenamePreviewItem>? ShowBatchRenameDialog(
+            IReadOnlyList<FileSystemItem> items,
+            IReadOnlyList<string> siblingNames,
+            BatchRenameService batchRenameService)
+            => null;
     }
 
     private sealed class FakeClipboardService : IClipboardService
