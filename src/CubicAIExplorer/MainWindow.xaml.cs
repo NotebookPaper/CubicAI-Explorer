@@ -1508,6 +1508,10 @@ public partial class MainWindow : Window
         rename.Visibility = itemVisibility;
 
         newMenu.Visibility = emptyVisibility;
+        // Filled here, not on SubmenuOpened: a MenuItem without items has no submenu to open,
+        // so the pane's "New" stayed empty and did nothing.
+        if (!hasSelection && newMenu is MenuItem newMenuItem)
+            PopulateNewMenu(newMenuItem, isMainMenu: false);
         openWithTools.Visibility = canShowExternalTools ? itemVisibility : Visibility.Collapsed;
         refresh.Visibility = emptyVisibility;
         paste.Visibility = Visibility.Visible;
