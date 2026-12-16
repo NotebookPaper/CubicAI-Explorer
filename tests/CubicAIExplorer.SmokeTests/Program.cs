@@ -180,6 +180,7 @@ internal static class Program
             Run("folder tree: collapsing stops the sub-folder checks, expanding resumes them", failures, () => TestFolderTreeCollapseStopsExpanderChecks(tempRoot));
             Run("big folder: Details / List / Tiles only build the rows in view", failures, () => TestBigFolderViewsVirtualized(tempRoot));
             Run("crash log records the exception chain and appends", failures, () => TestCrashLogRecordsExceptionChain(tempRoot));
+            Run("shell context menu COM interfaces use the right vtable slots", failures, TestShellContextMenuVtableSlots);
         }
         finally
         {
@@ -5366,6 +5367,35 @@ internal static class Program
         {
             // ignore cleanup failures in temp paths
         }
+    }
+
+    // IContextMenu2/3 derive from IContextMenu. .NET only lays out the methods an interface
+    // declares itself, so a derived interface that does not repeat its base's methods calls
+    // the wrong function: HandleMenuMsg2 used to land on QueryContextMenu (slot 3), for every
+    // window message while a shell menu was open.
+    private static void TestShellContextMenuVtableSlots()
+    {
+        // The vtable after IUnknown is the interface's own methods in declaration order.
+        static string[] Vtable(string interfaceName)
+        {
+            var type = typeof(ShellContextMenuHelper).GetNestedType(interfaceName, BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException($"{interfaceName} should exist.");
+            return type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .OrderBy(static method => method.MetadataToken)
+                .Select(static method => method.Name)
+                .ToArray();
+        }
+
+        string[] contextMenu = ["QueryContextMenu", "InvokeCommand", "GetCommandString"];
+        string[] contextMenu2 = [.. contextMenu, "HandleMenuMsg"];
+        string[] contextMenu3 = [.. contextMenu2, "HandleMenuMsg2"];
+
+        Assert(Vtable("IContextMenu").SequenceEqual(contextMenu),
+            "IContextMenu should declare QueryContextMenu, InvokeCommand, GetCommandString in that order.");
+        Assert(Vtable("IContextMenu2").SequenceEqual(contextMenu2),
+            "IContextMenu2 should repeat IContextMenu's methods before HandleMenuMsg.");
+        Assert(Vtable("IContextMenu3").SequenceEqual(contextMenu3),
+            "IContextMenu3 should repeat IContextMenu2's methods before HandleMenuMsg2.");
     }
 
     private static void TestCrashLogRecordsExceptionChain(string root)

@@ -1,6 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text;
+using System.Windows.Interop;
 
 namespace CubicAIExplorer.Services;
 
@@ -11,17 +11,14 @@ public static class ShellContextMenuHelper
     private const uint TPM_RIGHTBUTTON = 0x0002;
 
     private const uint CMF_NORMAL = 0x00000000;
-    
-    private const uint WM_INITMENUPOPUP = 0x0117;
-    private const uint WM_DRAWITEM = 0x002B;
-    private const uint WM_MEASUREITEM = 0x002C;
-    private const uint WM_MENUCHAR = 0x0120;
-    private const uint WM_MENUSELECT = 0x011F;
-    private static readonly object SyncRoot = new();
 
-    private static IContextMenu? _currentContextMenu;
-    private static IContextMenu2? _currentContextMenu2;
-    private static IContextMenu3? _currentContextMenu3;
+    private const int WM_INITMENUPOPUP = 0x0117;
+    private const int WM_DRAWITEM = 0x002B;
+    private const int WM_MEASUREITEM = 0x002C;
+    private const int WM_MENUCHAR = 0x0120;
+
+    private const uint FirstCommandId = 1;
+    private const uint LastCommandId = 0x7FFF;
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHGetDesktopFolder(out IShellFolder ppshf);
@@ -35,33 +32,22 @@ public static class ShellContextMenuHelper
     [DllImport("user32.dll")]
     private static extern int TrackPopupMenuEx(IntPtr hMenu, uint uFlags, int x, int y, IntPtr hWnd, IntPtr lpcpm);
 
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    private static extern IntPtr CallWindowProc(IntPtr lpPrevWndFunc, IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-    private const int GWLP_WNDPROC = -4;
-    private static IntPtr _oldWndProc = IntPtr.Zero;
-    private static WndProcDelegate? _wndProcDelegate;
-
-    private delegate IntPtr WndProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-    public static bool ShowBackgroundContextMenu(IntPtr hWnd, string folderPath, int x, int y)
+    /// <summary>Shows the shell menu of a folder's background (New, Paste, ...).</summary>
+    /// <param name="commandInvoked">True when the user picked a command, false when the menu was dismissed.</param>
+    /// <returns>False when the shell menu could not be shown at all.</returns>
+    public static bool ShowBackgroundContextMenu(IntPtr hWnd, string folderPath, int x, int y, out bool commandInvoked)
     {
+        commandInvoked = false;
         if (string.IsNullOrEmpty(folderPath)) return false;
 
-        lock (SyncRoot)
-        {
-            IShellFolder? desktop = null;
-            IShellFolder? folder = null;
-            IntPtr pidlFolder = IntPtr.Zero;
-            IContextMenu? contextMenu = null;
-            IntPtr hMenu = IntPtr.Zero;
+        IShellFolder? desktop = null;
+        IShellFolder? folder = null;
+        IntPtr pidlFolder = IntPtr.Zero;
+        IContextMenu? contextMenu = null;
 
-            try
-            {
-                if (SHGetDesktopFolder(out desktop) != 0 || desktop == null) return false;
+        try
+        {
+            if (SHGetDesktopFolder(out desktop) != 0 || desktop == null) return false;
 
             uint pchEaten = 0;
             uint pdwAttributes = 0;
@@ -76,83 +62,51 @@ public static class ShellContextMenuHelper
 
             Guid guidIContextMenu = typeof(IContextMenu).GUID;
             // CreateViewObject with IID_IContextMenu on a folder gets the background context menu
-            if (folder.CreateViewObject(hWnd, ref guidIContextMenu, out var pvContextMenu) != 0)
+            if (folder.CreateViewObject(hWnd, ref guidIContextMenu, out var pvContextMenu) != 0 || pvContextMenu == IntPtr.Zero)
                 return false;
-
-            contextMenu = (IContextMenu)Marshal.GetObjectForIUnknown(pvContextMenu);
-            _currentContextMenu = contextMenu;
-            _currentContextMenu2 = contextMenu as IContextMenu2;
-            _currentContextMenu3 = contextMenu as IContextMenu3;
-
-            hMenu = CreatePopupMenu();
-            if (hMenu == IntPtr.Zero) return false;
-
-            if (contextMenu.QueryContextMenu(hMenu, 0, 1, 0x7FFF, CMF_NORMAL) < 0)
-                return false;
-
-            // Subclass the window to handle context menu messages
-            _wndProcDelegate = new WndProcDelegate(HookWndProc);
-            _oldWndProc = SetWindowLongPtr(hWnd, GWLP_WNDPROC, Marshal.GetFunctionPointerForDelegate(_wndProcDelegate));
-
-            uint command = (uint)TrackPopupMenuEx(hMenu, TPM_LEFTALIGN | TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, hWnd, IntPtr.Zero);
-
-            // Un-subclass
-            if (_oldWndProc != IntPtr.Zero)
-            {
-                SetWindowLongPtr(hWnd, GWLP_WNDPROC, _oldWndProc);
-                _oldWndProc = IntPtr.Zero;
-                _wndProcDelegate = null;
-            }
-
-            if (command > 0)
-            {
-                CMINVOKECOMMANDINFOEX invoke = new CMINVOKECOMMANDINFOEX();
-                invoke.cbSize = (uint)Marshal.SizeOf(invoke);
-                invoke.hwnd = hWnd;
-                invoke.lpVerb = (IntPtr)(command - 1);
-                invoke.nShow = 1; // SW_SHOWNORMAL
-
-                contextMenu.InvokeCommand(ref invoke);
-            }
-
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-            finally
-            {
-                RestoreWindowProc(hWnd);
-                _currentContextMenu = null;
-                _currentContextMenu2 = null;
-                _currentContextMenu3 = null;
-
-                if (hMenu != IntPtr.Zero) DestroyMenu(hMenu);
-                if (contextMenu != null) Marshal.ReleaseComObject(contextMenu);
-                if (pidlFolder != IntPtr.Zero) Marshal.FreeCoTaskMem(pidlFolder);
-                if (folder != null && folder != desktop) Marshal.ReleaseComObject(folder);
-                if (desktop != null) Marshal.ReleaseComObject(desktop);
-            }
-        }
-    }
-
-    public static bool ShowContextMenu(IntPtr hWnd, List<string> paths, int x, int y)
-    {
-        if (paths.Count == 0) return false;
-
-        lock (SyncRoot)
-        {
-            IShellFolder? desktop = null;
-            IShellFolder? parentFolder = null;
-            IntPtr pidlParent = IntPtr.Zero;
-            IntPtr[]? pidls = null;
-            IContextMenu? contextMenu = null;
-            IntPtr hMenu = IntPtr.Zero;
 
             try
             {
-                if (SHGetDesktopFolder(out desktop) != 0 || desktop == null) return false;
+                contextMenu = (IContextMenu)Marshal.GetObjectForIUnknown(pvContextMenu);
+            }
+            finally
+            {
+                // The wrapper holds its own reference.
+                Marshal.Release(pvContextMenu);
+            }
+
+            return TrackAndInvoke(hWnd, contextMenu, x, y, out commandInvoked);
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            if (contextMenu != null) Marshal.ReleaseComObject(contextMenu);
+            if (pidlFolder != IntPtr.Zero) Marshal.FreeCoTaskMem(pidlFolder);
+            if (folder != null && folder != desktop) Marshal.ReleaseComObject(folder);
+            if (desktop != null) Marshal.ReleaseComObject(desktop);
+        }
+    }
+
+    /// <summary>Shows the shell menu of one or more items that share a parent folder.</summary>
+    /// <param name="commandInvoked">True when the user picked a command, false when the menu was dismissed.</param>
+    /// <returns>False when the shell menu could not be shown at all.</returns>
+    public static bool ShowContextMenu(IntPtr hWnd, List<string> paths, int x, int y, out bool commandInvoked)
+    {
+        commandInvoked = false;
+        if (paths.Count == 0) return false;
+
+        IShellFolder? desktop = null;
+        IShellFolder? parentFolder = null;
+        IntPtr pidlParent = IntPtr.Zero;
+        IntPtr[]? pidls = null;
+        IContextMenu? contextMenu = null;
+
+        try
+        {
+            if (SHGetDesktopFolder(out desktop) != 0 || desktop == null) return false;
 
             string firstPath = paths[0];
             string? parentPath = Path.GetDirectoryName(firstPath);
@@ -172,20 +126,18 @@ public static class ShellContextMenuHelper
                 Guid guidIShellFolder = typeof(IShellFolder).GUID;
                 if (desktop.BindToObject(pidlParent, IntPtr.Zero, ref guidIShellFolder, out var pv) != 0)
                     return false;
-                
+
                 parentFolder = (IShellFolder)pv;
             }
 
+            // Every PIDL parsed so far is freed once, in the finally block.
             pidls = new IntPtr[names.Length];
             for (int i = 0; i < names.Length; i++)
             {
                 uint pchEaten = 0;
                 uint pdwAttributes = 0;
                 if (parentFolder.ParseDisplayName(IntPtr.Zero, IntPtr.Zero, names[i], ref pchEaten, out pidls[i], ref pdwAttributes) != 0)
-                {
-                    for (int j = 0; j < i; j++) Marshal.FreeCoTaskMem(pidls[j]);
                     return false;
-                }
             }
 
             Guid guidIContextMenu = typeof(IContextMenu).GUID;
@@ -193,91 +145,110 @@ public static class ShellContextMenuHelper
                 return false;
 
             contextMenu = (IContextMenu)pvContextMenu;
-            _currentContextMenu = contextMenu;
-            _currentContextMenu2 = contextMenu as IContextMenu2;
-            _currentContextMenu3 = contextMenu as IContextMenu3;
 
-            hMenu = CreatePopupMenu();
-            if (hMenu == IntPtr.Zero) return false;
+            return TrackAndInvoke(hWnd, contextMenu, x, y, out commandInvoked);
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            if (contextMenu != null) Marshal.ReleaseComObject(contextMenu);
+            if (pidls != null)
+            {
+                foreach (var pidl in pidls) if (pidl != IntPtr.Zero) Marshal.FreeCoTaskMem(pidl);
+            }
+            if (pidlParent != IntPtr.Zero) Marshal.FreeCoTaskMem(pidlParent);
+            if (parentFolder != null && parentFolder != desktop) Marshal.ReleaseComObject(parentFolder);
+            if (desktop != null) Marshal.ReleaseComObject(desktop);
+        }
+    }
 
-            if (contextMenu.QueryContextMenu(hMenu, 0, 1, 0x7FFF, CMF_NORMAL) < 0)
+    private static bool TrackAndInvoke(IntPtr hWnd, IContextMenu contextMenu, int x, int y, out bool commandInvoked)
+    {
+        commandInvoked = false;
+
+        IntPtr hMenu = CreatePopupMenu();
+        if (hMenu == IntPtr.Zero) return false;
+
+        // Owner-drawn items and the submenus the shell fills on demand ("New", "Send to",
+        // "Open with") only work when the owner window passes the menu's messages on to
+        // the context menu while it is open.
+        var contextMenu2 = contextMenu as IContextMenu2;
+        var contextMenu3 = contextMenu as IContextMenu3;
+        HwndSourceHook hook = (IntPtr _, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+            => ForwardMenuMessage(contextMenu2, contextMenu3, msg, wParam, lParam, ref handled);
+        var source = HwndSource.FromHwnd(hWnd);
+
+        try
+        {
+            if (contextMenu.QueryContextMenu(hMenu, 0, FirstCommandId, LastCommandId, CMF_NORMAL) < 0)
                 return false;
 
-            // Subclass the window to handle context menu messages
-            _wndProcDelegate = new WndProcDelegate(HookWndProc);
-            _oldWndProc = SetWindowLongPtr(hWnd, GWLP_WNDPROC, Marshal.GetFunctionPointerForDelegate(_wndProcDelegate));
-
-            uint command = (uint)TrackPopupMenuEx(hMenu, TPM_LEFTALIGN | TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, hWnd, IntPtr.Zero);
-
-            // Un-subclass
-            if (_oldWndProc != IntPtr.Zero)
+            uint command;
+            source?.AddHook(hook);
+            try
             {
-                SetWindowLongPtr(hWnd, GWLP_WNDPROC, _oldWndProc);
-                _oldWndProc = IntPtr.Zero;
-                _wndProcDelegate = null;
+                command = (uint)TrackPopupMenuEx(hMenu, TPM_LEFTALIGN | TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, hWnd, IntPtr.Zero);
+            }
+            finally
+            {
+                source?.RemoveHook(hook);
             }
 
-            if (command > 0)
+            if (command >= FirstCommandId)
             {
                 CMINVOKECOMMANDINFOEX invoke = new CMINVOKECOMMANDINFOEX();
                 invoke.cbSize = (uint)Marshal.SizeOf(invoke);
                 invoke.hwnd = hWnd;
-                invoke.lpVerb = (IntPtr)(command - 1);
+                invoke.lpVerb = (IntPtr)(command - FirstCommandId);
                 invoke.nShow = 1; // SW_SHOWNORMAL
 
                 contextMenu.InvokeCommand(ref invoke);
+                commandInvoked = true;
             }
 
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-            finally
-            {
-                RestoreWindowProc(hWnd);
-                _currentContextMenu = null;
-                _currentContextMenu2 = null;
-                _currentContextMenu3 = null;
+            return true;
+        }
+        finally
+        {
+            DestroyMenu(hMenu);
+        }
+    }
 
-                if (hMenu != IntPtr.Zero) DestroyMenu(hMenu);
-                if (contextMenu != null) Marshal.ReleaseComObject(contextMenu);
-                if (pidls != null)
+    // Runs inside the window procedure, called from native code: an exception must not escape.
+    private static IntPtr ForwardMenuMessage(
+        IContextMenu2? contextMenu2, IContextMenu3? contextMenu3, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != WM_INITMENUPOPUP && msg != WM_DRAWITEM && msg != WM_MEASUREITEM && msg != WM_MENUCHAR)
+            return IntPtr.Zero;
+
+        try
+        {
+            if (contextMenu3 != null)
+            {
+                if (contextMenu3.HandleMenuMsg2((uint)msg, wParam, lParam, out var result) >= 0)
                 {
-                    foreach (var pidl in pidls) if (pidl != IntPtr.Zero) Marshal.FreeCoTaskMem(pidl);
+                    handled = true;
+                    return result;
                 }
-                if (pidlParent != IntPtr.Zero) Marshal.FreeCoTaskMem(pidlParent);
-                if (parentFolder != null && parentFolder != desktop) Marshal.ReleaseComObject(parentFolder);
-                if (desktop != null) Marshal.ReleaseComObject(desktop);
+            }
+            else if (contextMenu2 != null && msg != WM_MENUCHAR)
+            {
+                if (contextMenu2.HandleMenuMsg((uint)msg, wParam, lParam) >= 0)
+                {
+                    handled = true;
+                    return msg == WM_INITMENUPOPUP ? IntPtr.Zero : (IntPtr)1;
+                }
             }
         }
-    }
-
-    private static void RestoreWindowProc(IntPtr hWnd)
-    {
-        if (_oldWndProc == IntPtr.Zero)
-            return;
-
-        SetWindowLongPtr(hWnd, GWLP_WNDPROC, _oldWndProc);
-        _oldWndProc = IntPtr.Zero;
-        _wndProcDelegate = null;
-    }
-
-    private static IntPtr HookWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
-    {
-        if (_currentContextMenu3 != null)
+        catch
         {
-            if (_currentContextMenu3.HandleMenuMsg2(msg, wParam, lParam, out var lResult) == 0)
-                return lResult;
-        }
-        else if (_currentContextMenu2 != null)
-        {
-            if (_currentContextMenu2.HandleMenuMsg(msg, wParam, lParam) == 0)
-                return IntPtr.Zero;
+            // Leave the message to the window's own handling.
         }
 
-        return CallWindowProc(_oldWndProc, hWnd, msg, wParam, lParam);
+        return IntPtr.Zero;
     }
 
     [ComImport]
@@ -307,6 +278,9 @@ public static class ShellContextMenuHelper
         int SetNameOf(IntPtr hwnd, IntPtr pidl, [MarshalAs(UnmanagedType.LPWStr)] string pszName, uint uFlags, out IntPtr ppidlOut);
     }
 
+    // A COM interface that derives from another must declare the base interface's methods
+    // again, in order: .NET lays out only the methods declared on the interface itself.
+    // Without them HandleMenuMsg / HandleMenuMsg2 land on QueryContextMenu's vtable slot.
     [ComImport]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     [Guid("000214E4-0000-0000-C000-000000000046")]
@@ -317,7 +291,7 @@ public static class ShellContextMenuHelper
         [PreserveSig]
         int InvokeCommand(ref CMINVOKECOMMANDINFOEX pici);
         [PreserveSig]
-        int GetCommandString(UIntPtr idCmd, uint uType, IntPtr pReserved, [MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, uint cchMax);
+        int GetCommandString(UIntPtr idCmd, uint uType, IntPtr pReserved, IntPtr pszName, uint cchMax);
     }
 
     [ComImport]
@@ -325,6 +299,12 @@ public static class ShellContextMenuHelper
     [Guid("000214f4-0000-0000-c000-000000000046")]
     private interface IContextMenu2 : IContextMenu
     {
+        [PreserveSig]
+        new int QueryContextMenu(IntPtr hmenu, uint indexMenu, uint idCmdFirst, uint idCmdLast, uint uFlags);
+        [PreserveSig]
+        new int InvokeCommand(ref CMINVOKECOMMANDINFOEX pici);
+        [PreserveSig]
+        new int GetCommandString(UIntPtr idCmd, uint uType, IntPtr pReserved, IntPtr pszName, uint cchMax);
         [PreserveSig]
         int HandleMenuMsg(uint uMsg, IntPtr wParam, IntPtr lParam);
     }
@@ -334,6 +314,14 @@ public static class ShellContextMenuHelper
     [Guid("bcfce0a0-182d-11d1-b350-00a0c9055d8e")]
     private interface IContextMenu3 : IContextMenu2
     {
+        [PreserveSig]
+        new int QueryContextMenu(IntPtr hmenu, uint indexMenu, uint idCmdFirst, uint idCmdLast, uint uFlags);
+        [PreserveSig]
+        new int InvokeCommand(ref CMINVOKECOMMANDINFOEX pici);
+        [PreserveSig]
+        new int GetCommandString(UIntPtr idCmd, uint uType, IntPtr pReserved, IntPtr pszName, uint cchMax);
+        [PreserveSig]
+        new int HandleMenuMsg(uint uMsg, IntPtr wParam, IntPtr lParam);
         [PreserveSig]
         int HandleMenuMsg2(uint uMsg, IntPtr wParam, IntPtr lParam, out IntPtr plResult);
     }

@@ -1307,7 +1307,7 @@ public partial class MainWindow : Window
 
         if (ViewModel.CurrentSettings.UseShellContextMenu)
         {
-            if (ShowShellContextMenuForPaths(FolderTree, new List<string> { node.FullPath }))
+            if (ShowShellContextMenuForPaths(new List<string> { node.FullPath }, ViewModel.ActiveTab?.FileList))
             {
                 e.Handled = true;
                 return;
@@ -1399,11 +1399,14 @@ public partial class MainWindow : Window
             try
             {
                 var cursor = GetCursorPos();
-                return ShellContextMenuHelper.ShowBackgroundContextMenu(
+                var shown = ShellContextMenuHelper.ShowBackgroundContextMenu(
                     new WindowInteropHelper(this).Handle,
                     fileList.CurrentPath,
                     cursor.X,
-                    cursor.Y);
+                    cursor.Y,
+                    out var commandInvoked);
+                RefreshAfterShellCommand(fileList, commandInvoked);
+                return shown;
             }
             catch
             {
@@ -1417,10 +1420,10 @@ public partial class MainWindow : Window
                 ? [fileList.CurrentPath]
                 : new List<string>();
 
-        return ShowShellContextMenuForPaths(listView, paths);
+        return ShowShellContextMenuForPaths(paths, fileList);
     }
 
-    private bool ShowShellContextMenuForPaths(FrameworkElement element, List<string> paths)
+    private bool ShowShellContextMenuForPaths(List<string> paths, FileListViewModel? fileListToRefresh)
     {
         if (paths.Count == 0) return false;
 
@@ -1428,16 +1431,27 @@ public partial class MainWindow : Window
         {
             var cursor = GetCursorPos();
             
-            return ShellContextMenuHelper.ShowContextMenu(
+            var shown = ShellContextMenuHelper.ShowContextMenu(
                 new WindowInteropHelper(this).Handle,
                 paths,
                 cursor.X,
-                cursor.Y);
+                cursor.Y,
+                out var commandInvoked);
+            RefreshAfterShellCommand(fileListToRefresh, commandInvoked);
+            return shown;
         }
         catch
         {
             return false;
         }
+    }
+
+    // The shell ran the command (New folder, Delete, Paste, ...) behind the file list's
+    // back, and nothing watches the folder: reload it so the result shows.
+    private static void RefreshAfterShellCommand(FileListViewModel? fileList, bool commandInvoked)
+    {
+        if (commandInvoked && fileList != null && !string.IsNullOrWhiteSpace(fileList.CurrentPath))
+            fileList.RefreshCommand.Execute(null);
     }
 
     [DllImport("user32.dll")]
