@@ -112,6 +112,11 @@ public static class ShellContextMenuHelper
             string? parentPath = Path.GetDirectoryName(firstPath);
             string[] names = paths.Select(Path.GetFileName).Where(n => n != null).Cast<string>().ToArray();
 
+            // The names are resolved inside the first item's folder: an item from another
+            // folder (search results) would fail, or worse, match a namesake there.
+            if (paths.Any(p => !string.Equals(Path.GetDirectoryName(p), parentPath, StringComparison.OrdinalIgnoreCase)))
+                return false;
+
             if (string.IsNullOrEmpty(parentPath))
             {
                 parentFolder = desktop;
