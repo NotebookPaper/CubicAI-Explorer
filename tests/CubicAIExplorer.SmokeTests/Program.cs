@@ -33,6 +33,7 @@ internal static class Program
             Run("redo rename", failures, () => TestRedoRename(tempRoot));
             Run("multi-select copy command", failures, () => TestMultiSelectCopy(tempRoot));
             Run("drop import copy + move", failures, () => TestDropImport(tempRoot));
+            Run("drop effect: Explorer's rules, never outside what the source allows", failures, TestDropEffectChoice);
             Run("folder copy that fails part-way is reported, not thrown", failures, () => TestFolderCopyFailureIsReported(tempRoot));
             Run("folder copy / move into itself is refused", failures, () => TestFolderTransferIntoItselfIsRefused(tempRoot));
             Run("new folder shows in the list and can be selected", failures, () => TestNewFolderListedAndSelectable(tempRoot));
@@ -460,6 +461,81 @@ internal static class Program
         vm.ImportDroppedFiles([moveSource], targetDir, moveFiles: true);
         Assert(File.Exists(Path.Combine(targetDir, "move.txt")), "Drop move should create file in destination.");
         Assert(!File.Exists(moveSource), "Drop move should remove source file.");
+    }
+
+    // The effect a file drop answers with. A drag from Explorer offers Copy | Move | Link;
+    // answering with anything the source did not offer makes Windows refuse the drop.
+    private static void TestDropEffectChoice()
+    {
+        const DragDropEffects explorer = DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link;
+        const DragDropKeyStates mouse = DragDropKeyStates.LeftMouseButton;
+        const DragDropKeyStates ctrl = mouse | DragDropKeyStates.ControlKey;
+        const DragDropKeyStates shift = mouse | DragDropKeyStates.ShiftKey;
+
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"C:\from\a.txt", @"D:\to") == DragDropEffects.Copy,
+            "A drop from another drive should copy.");
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"C:\from\a.txt", @"C:\to") == DragDropEffects.Move,
+            "A drop on the same drive should move.");
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"c:\from\a.txt", @"C:\") == DragDropEffects.Move,
+            "The drive letter's case and a drive-root target should not matter.");
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"\nas\share\from\a.txt", @"C:\to") == DragDropEffects.Copy,
+            "A drop from a network share onto a local drive should copy.");
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"C:\from\a.txt", @"\nas\share\to") == DragDropEffects.Copy,
+            "A drop from a local drive onto a network share should copy.");
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"\nas\share\from\a.txt", @"\nas\share\to") == DragDropEffects.Move,
+            "A drop within one share should move.");
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"\nas\one\a.txt", @"\nas\two\to") == DragDropEffects.Copy,
+            "Two shares of one server are different volumes.");
+
+        Assert(DropEffectChooser.Choose(explorer, ctrl, @"C:\from\a.txt", @"C:\to") == DragDropEffects.Copy,
+            "Ctrl should copy on the same drive.");
+        Assert(DropEffectChooser.Choose(explorer, shift, @"C:\from\a.txt", @"D:\to") == DragDropEffects.Move,
+            "Shift should move to another drive.");
+
+        Assert(DropEffectChooser.Choose(DragDropEffects.Copy, mouse, @"C:\from\a.txt", @"C:\to") == DragDropEffects.Copy,
+            "A source that only offers Copy should get Copy, also on the same drive.");
+        Assert(DropEffectChooser.Choose(DragDropEffects.Copy, shift, @"C:\from\a.txt", @"C:\to") == DragDropEffects.Copy,
+            "Shift cannot ask for a Move the source does not offer.");
+        Assert(DropEffectChooser.Choose(DragDropEffects.Copy | DragDropEffects.Link, mouse, @"C:\from", @"C:\to") == DragDropEffects.Copy,
+            "A folder dragged from the folder tree (Copy | Link) should copy.");
+        Assert(DropEffectChooser.Choose(DragDropEffects.Move, ctrl, @"C:\from\a.txt", @"C:\to") == DragDropEffects.Move,
+            "A source that only offers Move should get Move.");
+        Assert(DropEffectChooser.Choose(DragDropEffects.Link, mouse, @"C:\from\a.txt", @"C:\to") == DragDropEffects.None,
+            "A source that only offers Link should be refused.");
+
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"C:\from\a.txt", @"C:\from") == DragDropEffects.None,
+            "Moving a file into the folder it is already in should be refused.");
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"C:\from\a.txt", @"C:\from\") == DragDropEffects.None,
+            "A trailing backslash on the target should not hide that it is the same folder.");
+        Assert(DropEffectChooser.Choose(explorer, ctrl, @"C:\from\a.txt", @"C:\from") == DragDropEffects.Copy,
+            "Ctrl in the same folder should still make a copy.");
+        Assert(DropEffectChooser.Choose(explorer, ctrl, @"C:\from\sub", @"C:\from\sub") == DragDropEffects.None,
+            "A folder dropped onto itself should be refused.");
+        Assert(DropEffectChooser.Choose(explorer, mouse, null, @"C:\to") == DragDropEffects.None,
+            "A drag without files should be refused.");
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"C:\from\a.txt", null) == DragDropEffects.None,
+            "A drop without a target folder should be refused.");
+
+        // Whatever the keys: one effect, and one the source offered.
+        DragDropEffects[] offers =
+        [
+            DragDropEffects.Copy, DragDropEffects.Move, DragDropEffects.Link, explorer,
+            DragDropEffects.Copy | DragDropEffects.Link, DragDropEffects.Move | DragDropEffects.Link, DragDropEffects.None
+        ];
+        DragDropKeyStates[] keys = [mouse, ctrl, shift, ctrl | shift, mouse | DragDropKeyStates.AltKey, DragDropKeyStates.RightMouseButton];
+        string[] targets = [@"C:\to", @"D:\to", @"\nas\share\to"];
+        foreach (var offer in offers)
+        foreach (var key in keys)
+        foreach (var target in targets)
+        {
+            var effect = DropEffectChooser.Choose(offer, key, @"C:\from\a.txt", target);
+            Assert(effect is DragDropEffects.None or DragDropEffects.Copy or DragDropEffects.Move,
+                $"Offer {offer}, keys {key}, target {target}: {effect} is not a single effect.");
+            Assert(effect == DragDropEffects.None || offer.HasFlag(effect),
+                $"Offer {offer}, keys {key}, target {target}: {effect} was not offered.");
+            Assert(effect != DragDropEffects.None || (offer & (DragDropEffects.Copy | DragDropEffects.Move)) == 0,
+                $"Offer {offer}, keys {key}, target {target}: a drop the source allows was refused.");
+        }
     }
 
     // What a network copy does when a file is in use or access is denied half-way through a

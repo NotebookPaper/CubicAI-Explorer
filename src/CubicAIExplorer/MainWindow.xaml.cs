@@ -1213,6 +1213,7 @@ public partial class MainWindow : Window
     {
         ViewModel.ActivateLeftPane();
         _dragStartPoint = e.GetPosition(FileListView);
+        _dragStartedOnItem = FindVisualParent<ListViewItem>(e.OriginalSource as DependencyObject) != null;
     }
 
     private void FileList_MouseMove(object sender, MouseEventArgs e)
@@ -1222,18 +1223,17 @@ public partial class MainWindow : Window
 
     private void FileList_DragEnter(object sender, DragEventArgs e)
     {
-        UpdateDragEffects(e);
+        UpdateDragEffects(e, ViewModel.ActiveTab?.FileList);
     }
 
     private void FileList_DragOver(object sender, DragEventArgs e)
     {
-        UpdateDragEffects(e);
-        e.Handled = true;
+        UpdateDragEffects(e, ViewModel.ActiveTab?.FileList);
     }
 
-    private async void FileList_Drop(object sender, DragEventArgs e)
+    private void FileList_Drop(object sender, DragEventArgs e)
     {
-        await HandleDropAsync(e, ViewModel.ActiveTab?.FileList);
+        HandleDrop(e, ViewModel.ActiveTab?.FileList);
     }
 
     private void FileListHeader_Click(object sender, RoutedEventArgs e)
@@ -1945,48 +1945,27 @@ public partial class MainWindow : Window
 
     private void FolderTree_DragOver(object sender, DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+        var treeItem = FindVisualParent<TreeViewItem>(e.OriginalSource as DependencyObject);
+        e.Effects = treeItem?.DataContext is FolderTreeNodeViewModel dragOverNode && !dragOverNode.IsPlaceholder
+            ? ChooseFileDropEffect(e, dragOverNode.FullPath)
+            : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void FolderTree_Drop(object sender, DragEventArgs e)
+    {
+        var fileList = ViewModel.ActiveTab?.FileList;
+        var treeItem = FindVisualParent<TreeViewItem>(e.OriginalSource as DependencyObject);
+        if (fileList == null || treeItem?.DataContext is not FolderTreeNodeViewModel targetNode || targetNode.IsPlaceholder)
         {
             e.Effects = DragDropEffects.None;
             e.Handled = true;
             return;
         }
 
-        var treeItem = FindVisualParent<TreeViewItem>(e.OriginalSource as DependencyObject);
-        if (treeItem?.DataContext is FolderTreeNodeViewModel dragOverNode && !dragOverNode.IsPlaceholder)
-        {
-            e.Effects = (e.KeyStates & DragDropKeyStates.ControlKey) != 0
-                ? DragDropEffects.Copy
-                : DragDropEffects.Move;
-        }
-        else
-        {
-            e.Effects = DragDropEffects.None;
-        }
-
-        e.Handled = true;
-    }
-
-    private async void FolderTree_Drop(object sender, DragEventArgs e)
-    {
-        var fileList = ViewModel.ActiveTab?.FileList;
-        if (fileList == null || !e.Data.GetDataPresent(DataFormats.FileDrop))
-            return;
-
-        var treeItem = FindVisualParent<TreeViewItem>(e.OriginalSource as DependencyObject);
-        if (treeItem?.DataContext is not FolderTreeNodeViewModel targetNode || targetNode.IsPlaceholder)
-            return;
-
-        var droppedPaths = e.Data.GetData(DataFormats.FileDrop) as string[];
-        if (droppedPaths == null || droppedPaths.Length == 0)
-            return;
-
-        var moveFiles = (e.KeyStates & DragDropKeyStates.ControlKey) == 0;
-        e.Handled = true;
-
-        // Awaited, never blocked on: the copy reports progress through the dispatcher,
-        // so waiting for it here would lock the UI thread and the copy against each other.
-        await fileList.ImportDroppedFilesAsync(droppedPaths, targetNode.FullPath, moveFiles);
+        // Started, never waited for: the copy reports progress through the dispatcher,
+        // so blocking on it here would lock the UI thread and the copy against each other.
+        StartFileDrop(e, fileList, targetNode.FullPath);
     }
 
     private void OpenInExplorer_Click(object sender, RoutedEventArgs e)
@@ -2844,7 +2823,7 @@ public partial class MainWindow : Window
                 _tabDragHoverTimer.Start();
             }
 
-            e.Effects = ShouldMove(e) ? DragDropEffects.Move : DragDropEffects.Copy;
+            e.Effects = ChooseFileDropEffect(e, tab.CurrentPath);
         }
 
         e.Handled = true;
@@ -2860,17 +2839,18 @@ public partial class MainWindow : Window
             ViewModel.ActiveTab = tab;
     }
 
-    private async void TabsControl_Drop(object sender, DragEventArgs e)
+    private void TabsControl_Drop(object sender, DragEventArgs e)
     {
         var tab = GetFileDropTab(e);
         StopTabDragHover();
-        if (tab == null
-            || string.IsNullOrWhiteSpace(tab.CurrentPath)
-            || e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } droppedPaths)
+        if (tab == null || string.IsNullOrWhiteSpace(tab.CurrentPath))
+        {
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
             return;
+        }
 
-        e.Handled = true;
-        await tab.FileList.ImportDroppedFilesAsync(droppedPaths, tab.CurrentPath, ShouldMove(e));
+        StartFileDrop(e, tab.FileList, tab.CurrentPath);
     }
 
     private void EnsureActiveTabVisible()
@@ -3577,32 +3557,72 @@ public partial class MainWindow : Window
         InlineRenameTextBox.SelectAll();
     }
 
-    private void UpdateDragEffects(DragEventArgs e)
+    // DragEnter and DragOver of both file lists. Always handled: an unhandled DragEnter /
+    // DragOver makes WPF substitute its own default (Move whenever the source allows it).
+    private void UpdateDragEffects(DragEventArgs e, FileListViewModel? fileList)
     {
+        e.Handled = true;
+
         if (e.Data.GetDataPresent(InternalManualReorderFormat))
         {
             e.Effects = DragDropEffects.Move;
             return;
         }
 
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+        var destination = fileList == null
+            ? null
+            : ResolveDropDestination(e.OriginalSource as DependencyObject) ?? fileList.CurrentPath;
+        e.Effects = ChooseFileDropEffect(e, destination);
+    }
+
+    // What dropping the dragged files on a folder would do - the same answer for the
+    // file lists, the folder tree and the tabs, and for drags from Explorer and from
+    // this window alike. Only real files and folders count (CF_HDROP); a drag that
+    // carries nothing else (an Outlook attachment, a web link) is refused.
+    private DragDropEffects ChooseFileDropEffect(DragEventArgs e, string? destination)
+    {
+        return DropEffectChooser.Choose(e.AllowedEffects, e.KeyStates, GetFirstDraggedPath(e), destination);
+    }
+
+    // DragOver runs on every mouse move; the dragged list is read once per drag, not each time.
+    private WeakReference<IDataObject>? _dragData;
+    private string? _dragFirstPath;
+
+    private string? GetFirstDraggedPath(DragEventArgs e)
+    {
+        if (_dragData != null && _dragData.TryGetTarget(out var known) && ReferenceEquals(known, e.Data))
+            return _dragFirstPath;
+
+        _dragData = new WeakReference<IDataObject>(e.Data);
+        _dragFirstPath = GetDroppedPaths(e).FirstOrDefault();
+        return _dragFirstPath;
+    }
+
+    // Starts the copy / move of a drop and returns at once. The drop handler has to give
+    // Windows its answer before the files are copied: the program the files were dragged
+    // from (Explorer) is blocked until then, and the effect has to be set by then too -
+    // left alone it stays at everything the source offered, Move included.
+    private void StartFileDrop(DragEventArgs e, FileListViewModel fileList, string? destination)
+    {
+        var effect = ChooseFileDropEffect(e, destination);
+        var droppedPaths = GetDroppedPaths(e).ToArray();
+        e.Handled = true;
+        _dragData = null;
+        _dragFirstPath = null;
+
+        if (effect == DragDropEffects.None || droppedPaths.Length == 0 || destination == null)
         {
             e.Effects = DragDropEffects.None;
             return;
         }
 
-        e.Effects = ShouldMove(e) ? DragDropEffects.Move : DragDropEffects.Copy;
-    }
+        // A move is done here, completely, so the source is told "nothing left to do":
+        // answering Move asks it to delete the originals itself.
+        var moveFiles = effect == DragDropEffects.Move;
+        e.Effects = moveFiles ? DragDropEffects.None : DragDropEffects.Copy;
 
-    private bool ShouldMove(DragEventArgs e)
-    {
-        var isInternalDrag = e.Data.GetDataPresent(InternalDragFormat);
-        var forceCopy = (e.KeyStates & DragDropKeyStates.ControlKey) != 0;
-        var forceMove = (e.KeyStates & DragDropKeyStates.ShiftKey) != 0;
-
-        if (forceCopy) return false;
-        if (forceMove) return true;
-        return isInternalDrag;
+        Dispatcher.BeginInvoke(new Action(async () =>
+            await fileList.ImportDroppedFilesAsync(droppedPaths, destination, moveFiles)));
     }
 
     private string? ResolveDropDestination(DependencyObject? source)
@@ -3741,6 +3761,7 @@ public partial class MainWindow : Window
     {
         ViewModel.ActivateRightPane();
         _rightPaneDragStartPoint = e.GetPosition(RightPaneListView);
+        _dragStartedOnItem = FindVisualParent<ListViewItem>(e.OriginalSource as DependencyObject) != null;
     }
 
     private void RightPane_MouseMove(object sender, MouseEventArgs e)
@@ -3750,7 +3771,9 @@ public partial class MainWindow : Window
 
     private void TryInitiateDrag(MouseEventArgs e, ListView listView, Point dragStart, FileListViewModel? fileList)
     {
-        if (e.LeftButton != MouseButtonState.Pressed) return;
+        // Only a press on an item starts a file drag - not the scroll bar, a column
+        // header being resized, or empty space.
+        if (e.LeftButton != MouseButtonState.Pressed || !_dragStartedOnItem) return;
 
         var delta = e.GetPosition(listView) - dragStart;
         if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance
@@ -3777,20 +3800,19 @@ public partial class MainWindow : Window
         data.SetFileDropList(dropList);
         data.SetData(InternalDragFormat, true);
 
-        DragDrop.DoDragDrop(listView, data, DragDropEffects.Copy | DragDropEffects.Move);
+        // Link is offered too: Explorer makes shortcuts on Alt (or Ctrl+Shift).
+        DragDrop.DoDragDrop(listView, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
     }
 
-    private void RightPane_DragEnter(object sender, DragEventArgs e) => UpdateDragEffects(e);
+    private bool _dragStartedOnItem;
 
-    private void RightPane_DragOver(object sender, DragEventArgs e)
-    {
-        UpdateDragEffects(e);
-        e.Handled = true;
-    }
+    private void RightPane_DragEnter(object sender, DragEventArgs e) => UpdateDragEffects(e, ViewModel.RightPaneTab?.FileList);
 
-    private async void RightPane_Drop(object sender, DragEventArgs e)
+    private void RightPane_DragOver(object sender, DragEventArgs e) => UpdateDragEffects(e, ViewModel.RightPaneTab?.FileList);
+
+    private void RightPane_Drop(object sender, DragEventArgs e)
     {
-        await HandleDropAsync(e, ViewModel.RightPaneTab?.FileList);
+        HandleDrop(e, ViewModel.RightPaneTab?.FileList);
     }
 
     private void BookmarksBar_DragEnter(object sender, DragEventArgs e)
@@ -4065,10 +4087,14 @@ public partial class MainWindow : Window
             : (Brush)FindResource("ClassicChromeBrush");
     }
 
-    private async Task HandleDropAsync(DragEventArgs e, FileListViewModel? fileList)
+    private void HandleDrop(DragEventArgs e, FileListViewModel? fileList)
     {
         if (fileList == null)
+        {
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
             return;
+        }
 
         if (e.Data.GetDataPresent(InternalManualReorderFormat))
         {
@@ -4081,27 +4107,15 @@ public partial class MainWindow : Window
                 insertAfterTarget = relativePosition.Y >= targetContainer.ActualHeight / 2;
             }
 
-            if (fileList.MoveSelectedItemsTo(targetItem?.FullPath, insertAfterTarget))
-            {
-                e.Effects = DragDropEffects.Move;
-                e.Handled = true;
-            }
-
+            e.Effects = fileList.MoveSelectedItemsTo(targetItem?.FullPath, insertAfterTarget)
+                ? DragDropEffects.Move
+                : DragDropEffects.None;
+            e.Handled = true;
             return;
         }
 
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop))
-            return;
-
-        var droppedPaths = e.Data.GetData(DataFormats.FileDrop) as string[];
-        if (droppedPaths == null || droppedPaths.Length == 0)
-            return;
-
         var destination = ResolveDropDestination(e.OriginalSource as DependencyObject) ?? fileList.CurrentPath;
-        var moveFiles = ShouldMove(e);
-
-        await fileList.ImportDroppedFilesAsync(droppedPaths, destination, moveFiles);
-        e.Handled = true;
+        StartFileDrop(e, fileList, destination);
     }
 
     private void UpdatePaneHighlight()
