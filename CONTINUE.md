@@ -62,6 +62,13 @@ Continue in `C:\dev\CubicAI_rewrite` on `CubicAIExplorer.sln`.
   - Covers new folder, rename, delete, paste / drop / move (both ends), undo / redo, Drop Stack; F5 and browsing pick up outside changes. No `FileSystemWatcher`.
   - Five new smoke tests, built but not run. The node logic was run on Linux against a temp folder. Windows steps and what was left alone: `docs/fidelity-review.md`, "Folder tree refresh (2026-12-16)".
 
+- **Branch `fable-fidelity`: drag-drop from Explorer, zips in Explorer, text-box keys** (2026-12-16; not merged, not yet run on Windows)
+  - Reports: cannot drag files from Explorer into Cubic; zips should open in Windows Explorer; Alt+D then Ctrl+C does not copy the path.
+  - `81ab594`, `d62b61f` drops: one effect rule (`Services/DropEffectChooser.cs` - same volume moves, other volume / share copies, Ctrl / Shift, never outside what the source allows) for list, right pane, tree and tabs; drop handlers answer Windows and queue the copy instead of awaiting it; refused drags from other programs are logged to `%LOCALAPPDATA%\CubicAIExplorer\dragdrop.log`. Cause of the report: suspected only.
+  - `9383b69` a `.zip` opens with `explorer.exe "<path>"` (`OpenZipInExplorer`), also from Open in Explorer on a single selected zip; Browse Archive / Extract and other archive types unchanged.
+  - `bbc16b7` while a text box has the focus, the window's file shortcuts cannot fire (`RootPanel_KeyDown`, `Services/TextBoxKeys.cs`). F2 / Ctrl+D leaking to the files is confirmed; why Ctrl+C failed for David was not found - by WPF's source the text box already wins that key.
+  - Four new smoke tests, built but not run. Windows steps: `docs/fidelity-review.md`, "Drag-drop from Explorer, zips in Explorer, address-bar Ctrl+C (2026-12-16)".
+
 - **Spec 023: Code Review Fixes v2** (New in this session)
   - Fixed advanced-search hidden/system inclusion semantics, the saved-search replay navigation race, and folder-tree sync overlap/path-prefix bugs.
   - Hardened single-instance IPC payload handling, zip extraction directory checks, bookmark-properties path sanitization, shell-context-menu static state, and external-tool argument quoting.

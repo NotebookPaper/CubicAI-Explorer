@@ -531,6 +531,125 @@ stayed wrong in the tree until the app was restarted.
   `... a move updates both folders' nodes, undo puts them back`, `... F5 picks up folders changed outside the app`,
   `... a reload keeps the node objects that stay`, `bookmarks: a freshly created folder can be bookmarked`.
 
+## Drag-drop from Explorer, zips in Explorer, address-bar Ctrl+C (2026-12-16)
+
+Three reports from the portable build at `40c779e`. Found by reading the code (and, for the keyboard part, WPF's own
+source) on Linux; nothing here has been run under WPF. Commits `81ab594`..`bbc16b7`.
+
+### 1. "I can't drag and drop to copy files from an Explorer window into Cubic"
+
+**Cause: suspected, not proven.** For a plain drag from Explorer onto the *file list*, the old code answered Copy
+while dragging and started the copy on drop - reading it, nothing by itself refuses that drop. What was wrong around it
+(each confirmed from code):
+
+- **Folder tree drop in the tested build** (`40c779e` is older than `0eff736`): the drop blocked the UI thread on the
+  copy, which reports progress through the same thread - Cubic froze, and Explorer with it, because Windows keeps the
+  source program waiting until the drop handler returns. The tree also *moved* unless Ctrl was held, onto another
+  drive too.
+- **Every drop handler was `async`** and returned to Windows at its first `await` without setting the effect, so the
+  source was told "Copy, Move and Link" - everything it had offered. What Explorer does with that answer was not
+  verified.
+- The tree and the tabs chose Move without looking at what the source allows; a source that only offers Copy then
+  gets the no-drop cursor. `DragEnter` was left unhandled (WPF then substitutes Move).
+
+What changed:
+
+- `Services/DropEffectChooser.cs`: one rule for file list, right pane, folder tree and tabs, and for drags from
+  Explorer and from Cubic alike - same volume moves, another volume or share copies, Ctrl copies, Shift moves, and the
+  answer is always one of the effects the source allows. Moving something into the folder it is already in, or a
+  folder onto itself, is refused. The original did not have rules of its own: it handed the drop to the shell folder's
+  `IDropTarget` (`MPShellUtilities.pas` `TNamespace.DragOver` / `Drop`), i.e. Explorer's behaviour.
+- Drop handlers are synchronous: they set the effect, queue the copy (`Dispatcher.BeginInvoke` -> the file operation
+  queue, which runs it on a worker thread with the progress bar) and return. A move is carried out by Cubic and
+  answered as "nothing left to do", so the source never deletes anything itself.
+- A file drag out of Cubic only starts from a press on an item (not the scroll bar or a column header) and offers
+  Copy, Move and Link.
+- A drag from another program that is refused writes one entry to `%LOCALAPPDATA%\CubicAIExplorer\dragdrop.log`
+  (offered effects, keys, first file, target, data formats).
+
+**Elevation:** the app has no manifest asking for administrator rights, so it normally runs like Explorer does. If
+it is started "as administrator" (or from an elevated program), Windows blocks every drag from a normal Explorer
+window: no-drop cursor everywhere, and nothing reaches the app - `dragdrop.log` stays empty.
+
+Not supported: drags that carry no real files (`FileGroupDescriptor` / `FileContents` only - an Outlook attachment, a
+browser link). They get the no-drop cursor and a log entry. Alt (make a shortcut) is not implemented; Alt behaves like
+no key.
+
+#### Needs a Windows test
+
+1. Explorer window on `C:`, Cubic on another folder of `C:`: drag a file onto the empty part of the file list.
+   Cursor says Move; the file moves; Explorer's window loses it. Ctrl held: `+` cursor, a copy.
+2. Same, Explorer on a **network drive**, Cubic on `C:` (and the other way round): cursor says Copy with no key held;
+   Shift moves. Progress shows in the status bar and both windows stay usable during a large copy.
+3. Drop onto a **folder** in the list, onto a **folder tree** node, onto another **tab**, and in the right pane
+   (F6): same rules, target is that folder. Tiles and List view too, not only Details.
+4. Explorer showing the *same* folder as Cubic: no-drop cursor without a key, a `name (2)` copy with Ctrl.
+5. Drag from Cubic into an Explorer window and onto the desktop: copy / move by Explorer's rules. (Cubic's list is not
+   re-read afterwards - F5.)
+6. Select several files in Cubic and drag one of them: check that **all** selected files go. Not verified - a plain
+   WPF list reduces the selection to the pressed item on mouse-down; if that happens here it needs its own fix.
+7. With part 2: open a zip (it opens in Explorer), drag a file from Explorer's zip view into Cubic. Expected: a copy.
+8. If a drop is still refused: send `%LOCALAPPDATA%\CubicAIExplorer\dragdrop.log`. An empty or missing log while the
+   cursor is no-drop over the whole window means Windows is blocking the drag (run Cubic not as administrator).
+
+### 2. Zip files open in Windows Explorer
+
+Opening a `.zip` (double-click, Enter, the app menu's Open) used to show `ArchiveBrowserDialog`. Now it starts
+`explorer.exe "<full path>"` (`FileSystemService.OpenZipInExplorer`); **Open in Explorer** on a single selected zip
+does the same instead of selecting the zip in its folder. Browse Archive (the dialog), Extract Archive and the other
+archive types (`.7z`, `.rar`, ...) are unchanged.
+
+#### Needs a Windows test
+
+1. Double-click a zip on `C:`, one with spaces in its path, and one on a network drive / `\\server\share` path:
+   Explorer opens showing the zip's contents.
+2. Select a zip -> Open in Explorer: same window, not the parent folder. With two items selected, or a `.7z`: the
+   parent folder with the items selected, as before.
+3. Right-click a zip -> Browse Archive still opens the dialog; Extract Archive still extracts.
+4. If another archiver owns `.zip` on that machine and Explorer hands the zip to it instead of showing the
+   compressed-folder view, say so - that case was assumed, not tried. The Windows shell menu's own "Open" (right-click
+   with the shell menu on) follows the `.zip` association and was not changed.
+
+### 3. Alt+D then Ctrl+C in the address bar does not copy the path
+
+**Cause: not found.** The suspicion was that the window's Ctrl+C binding (copy files) swallows the key. WPF's source
+says otherwise (`CommandManager.TranslateInput`, `TextEditorCopyPaste.OnQueryStatusCopy`): the text box is asked first
+and claims Ctrl+C / X / V / Z / Y / A, Delete, Backspace and the caret keys even when it can do nothing with them, so
+those never reached the file commands while a text box had the focus. Alt+D already focuses the box and selects all
+(`ShowAddressTextBox`), and WPF does not enter menu mode after a handled Alt+D. So by the code Alt+D, Ctrl+C copies
+the path - which does not match the report; it has to be tried again on Windows (steps below).
+
+What *was* wrong, confirmed: keys a text box does not claim fell through to the file commands. **F2** in the address
+bar started renaming the selected file, **Ctrl+D** duplicated the selected files.
+
+What changed: `RootPanel_KeyDown` on the window's root panel sits between the focused control and the window's key
+bindings. While a text box has the keyboard focus it stops the keys listed in `Services/TextBoxKeys.cs`: Ctrl+C / X / V
+/ A / Z / Y / D (with or without Shift), Delete, Backspace, Insert, Home / End, the arrows, F2. Alt combinations and
+the global shortcuts (Ctrl+T / W / L / F, F4, F5, F6, F11, Enter, Esc) are untouched. This covers the address bars,
+filter, search boxes and the rename box; dialogs are separate windows without file shortcuts.
+
+#### Needs a Windows test
+
+1. Select a file. Alt+D: the whole path is selected. Ctrl+C, paste into Notepad: the path, not the file.
+   If it fails, note exactly: is the path still highlighted after releasing Alt? does a second Ctrl+C work? does
+   F4 or Ctrl+L followed by Ctrl+C work? breadcrumb mode or text mode?
+2. In the address bar: Ctrl+A, Ctrl+X, Ctrl+V, Ctrl+Z, Delete, Backspace, Home / End, arrows edit the text; F2 and
+   Ctrl+D do nothing; the selected file is untouched throughout. With files on the clipboard, Ctrl+V in the address
+   bar pastes nothing.
+3. Same in the Filters box (Ctrl+4), the search box (Ctrl+F), the right pane's address box and the rename box (F2 on
+   a file, then Ctrl+C / Delete / Home inside the box).
+4. With the focus back in the file list, Ctrl+C / Ctrl+V / Delete / F2 / Backspace work on files as before.
+
+### Noticed, not changed
+
+- After files are dragged out of Cubic and moved by Explorer, Cubic's list is stale until F5.
+- Dragging a multi-selection may carry only the pressed item (test step 1.6).
+- Bookmarks that point at a zip still open it through the `.zip` association (`OpenFile`).
+- Smoke tests added (built, not run - they need Windows): `drop effect: Explorer's rules ...`,
+  `zip: opening it or Open in Explorer starts Explorer on the zip`, `zip: Explorer is started with the quoted path`,
+  `text boxes: editing keys stay with the text ...`. The first one, as committed in `81ab594`, wrote its share paths
+  with one leading backslash and would have failed; fixed in `d62b61f`.
+
 ## Notes for whoever resumes this
 
 - Build check used throughout: `dotnet build CubicAIExplorer.sln -p:EnableWindowsTargeting=true`.
