@@ -478,13 +478,13 @@ internal static class Program
             "A drop on the same drive should move.");
         Assert(DropEffectChooser.Choose(explorer, mouse, @"c:\from\a.txt", @"C:\") == DragDropEffects.Move,
             "The drive letter's case and a drive-root target should not matter.");
-        Assert(DropEffectChooser.Choose(explorer, mouse, @"\nas\share\from\a.txt", @"C:\to") == DragDropEffects.Copy,
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"\\nas\share\from\a.txt", @"C:\to") == DragDropEffects.Copy,
             "A drop from a network share onto a local drive should copy.");
-        Assert(DropEffectChooser.Choose(explorer, mouse, @"C:\from\a.txt", @"\nas\share\to") == DragDropEffects.Copy,
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"C:\from\a.txt", @"\\nas\share\to") == DragDropEffects.Copy,
             "A drop from a local drive onto a network share should copy.");
-        Assert(DropEffectChooser.Choose(explorer, mouse, @"\nas\share\from\a.txt", @"\nas\share\to") == DragDropEffects.Move,
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"\\nas\share\from\a.txt", @"\\nas\share\to") == DragDropEffects.Move,
             "A drop within one share should move.");
-        Assert(DropEffectChooser.Choose(explorer, mouse, @"\nas\one\a.txt", @"\nas\two\to") == DragDropEffects.Copy,
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"\\nas\one\a.txt", @"\\nas\two\to") == DragDropEffects.Copy,
             "Two shares of one server are different volumes.");
 
         Assert(DropEffectChooser.Choose(explorer, ctrl, @"C:\from\a.txt", @"C:\to") == DragDropEffects.Copy,
@@ -523,7 +523,7 @@ internal static class Program
             DragDropEffects.Copy | DragDropEffects.Link, DragDropEffects.Move | DragDropEffects.Link, DragDropEffects.None
         ];
         DragDropKeyStates[] keys = [mouse, ctrl, shift, ctrl | shift, mouse | DragDropKeyStates.AltKey, DragDropKeyStates.RightMouseButton];
-        string[] targets = [@"C:\to", @"D:\to", @"\nas\share\to"];
+        string[] targets = [@"C:\to", @"D:\to", @"\\nas\share\to"];
         foreach (var offer in offers)
         foreach (var key in keys)
         foreach (var target in targets)

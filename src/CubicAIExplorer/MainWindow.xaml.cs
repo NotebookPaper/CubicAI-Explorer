@@ -3581,7 +3581,35 @@ public partial class MainWindow : Window
     // carries nothing else (an Outlook attachment, a web link) is refused.
     private DragDropEffects ChooseFileDropEffect(DragEventArgs e, string? destination)
     {
-        return DropEffectChooser.Choose(e.AllowedEffects, e.KeyStates, GetFirstDraggedPath(e), destination);
+        var effect = DropEffectChooser.Choose(e.AllowedEffects, e.KeyStates, GetFirstDraggedPath(e), destination);
+        if (effect == DragDropEffects.None)
+            LogRefusedDrag(e, destination);
+        return effect;
+    }
+
+    // A drag from another program that this window refuses leaves one entry in
+    // %LOCALAPPDATA%\CubicAIExplorer\dragdrop.log (once per drag, not per mouse move),
+    // so "I cannot drop here" can be diagnosed. No entry at all means Windows never
+    // offered the drag to this window - e.g. it runs as administrator and Explorer does not.
+    private WeakReference<IDataObject>? _loggedRefusedDrag;
+
+    private void LogRefusedDrag(DragEventArgs e, string? destination)
+    {
+        if (e.Data.GetDataPresent(InternalDragFormat))
+            return;
+        if (_loggedRefusedDrag != null && _loggedRefusedDrag.TryGetTarget(out var logged) && ReferenceEquals(logged, e.Data))
+            return;
+
+        _loggedRefusedDrag = new WeakReference<IDataObject>(e.Data);
+        string formats;
+        try { formats = string.Join(", ", e.Data.GetFormats(false)); }
+        catch (COMException ex) { formats = ex.Message; }
+
+        CrashLog.Write(
+            $"Drag refused: offered {e.AllowedEffects}, keys {e.KeyStates}, first file '{_dragFirstPath}', " +
+            $"target '{destination}', formats {formats}",
+            null,
+            Path.Combine(Path.GetDirectoryName(CrashLog.DefaultPath)!, "dragdrop.log"));
     }
 
     // DragOver runs on every mouse move; the dragged list is read once per drag, not each time.
