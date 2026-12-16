@@ -26,6 +26,8 @@ public partial class App : Application
         if (Environment.GetEnvironmentVariable("CUBICAI_SMOKE_MODE") == "1")
             return;
 
+        InstallCrashHandlers();
+
         _singleInstance = new SingleInstanceService();
         if (!_singleInstance.TryAcquire())
         {
@@ -87,6 +89,60 @@ public partial class App : Application
         RestoreWindowBounds(mainWindow);
         mainWindow.Closing += (_, _) => SaveWindowBounds(mainWindow);
         mainWindow.Show();
+    }
+
+    // Without these any unhandled exception closed the window with no trace of why.
+    private void InstallCrashHandlers()
+    {
+        // UI thread: log, tell the user, and keep running.
+        DispatcherUnhandledException += (_, args) =>
+        {
+            CrashLog.Write("Dispatcher (UI thread) unhandled exception", args.Exception);
+            args.Handled = true;
+            ShowCrashMessage(args.Exception);
+        };
+
+        // Any other thread: the runtime is already terminating, so this can only log.
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            CrashLog.Write(
+                $"AppDomain unhandled exception (terminating: {args.IsTerminating})",
+                args.ExceptionObject as Exception);
+
+        // A faulted task nobody awaited: never fatal, but worth knowing about.
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            CrashLog.Write("Unobserved task exception", args.Exception);
+            args.SetObserved();
+        };
+    }
+
+    private bool _isShowingCrashMessage;
+
+    private void ShowCrashMessage(Exception exception)
+    {
+        // An error that repeats (in layout, say) must not stack message boxes: the
+        // box pumps messages, so the next failure arrives while this one is open.
+        if (_isShowingCrashMessage)
+            return;
+
+        _isShowingCrashMessage = true;
+        try
+        {
+            MessageBox.Show(
+                $"An unexpected error occurred:\n\n{exception.GetType().Name}: {exception.Message}\n\n" +
+                $"CubicAI Explorer will keep running. Details were written to:\n{CrashLog.DefaultPath}",
+                "CubicAI Explorer",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+        catch
+        {
+            // Reporting the error must not raise another one.
+        }
+        finally
+        {
+            _isShowingCrashMessage = false;
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)

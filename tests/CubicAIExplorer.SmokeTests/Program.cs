@@ -179,6 +179,7 @@ internal static class Program
             Run("folder tree: a reload during the sub-folder checks still checks every child", failures, () => TestFolderTreeReloadDuringExpanderChecks(tempRoot));
             Run("folder tree: collapsing stops the sub-folder checks, expanding resumes them", failures, () => TestFolderTreeCollapseStopsExpanderChecks(tempRoot));
             Run("big folder: Details / List / Tiles only build the rows in view", failures, () => TestBigFolderViewsVirtualized(tempRoot));
+            Run("crash log records the exception chain and appends", failures, () => TestCrashLogRecordsExceptionChain(tempRoot));
         }
         finally
         {
@@ -5366,6 +5367,49 @@ internal static class Program
             // ignore cleanup failures in temp paths
         }
     }
+
+    private static void TestCrashLogRecordsExceptionChain(string root)
+    {
+        var logPath = Path.Combine(CreateCleanSubdir(root, "crashlog"), "nested", "crash.log");
+
+        Exception caught;
+        try
+        {
+            try
+            {
+                ThrowCrashLogProbe();
+                throw new InvalidOperationException("The probe should have thrown.");
+            }
+            catch (IOException inner)
+            {
+                throw new InvalidOperationException("outer failure", inner);
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            caught = ex;
+        }
+
+        Assert(CrashLog.Write("first source", caught, logPath), "Crash log should report a successful write.");
+        var first = File.ReadAllText(logPath);
+        Assert(first.Contains("first source"), "Crash log should name where the exception was caught.");
+        Assert(first.Contains("outer failure"), "Crash log should contain the outer message.");
+        Assert(first.Contains("share went away"), "Crash log should contain the inner exception message.");
+        Assert(first.Contains(nameof(ThrowCrashLogProbe)), "Crash log should contain the inner stack trace.");
+
+        Assert(CrashLog.Write("second source", new AggregateException(new IOException("one"), new IOException("two")), logPath),
+            "Crash log should append a second entry.");
+        var second = File.ReadAllText(logPath);
+        Assert(second.StartsWith(first, StringComparison.Ordinal), "Crash log should append, not overwrite.");
+        Assert(second.Contains("second source") && second.Contains("two"),
+            "Crash log should list every inner exception of an AggregateException.");
+
+        // The handlers that call this are the last line of defence: it must not throw.
+        Assert(!CrashLog.Write("unwritable", caught, Path.Combine(logPath, "below-a-file", "crash.log")),
+            "Crash log should report failure instead of throwing when the path cannot be written.");
+    }
+
+    private static void ThrowCrashLogProbe() => throw new IOException("share went away");
 
     private static void Assert(bool condition, string message)
     {
