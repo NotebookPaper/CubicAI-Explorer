@@ -1714,6 +1714,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void OpenInExplorer()
     {
         var fileList = CurrentPaneFileList;
+
+        // A single selected zip is opened in Explorer, not merely selected in its folder.
+        if (fileList != null && fileList.SelectedItems.Count <= 1)
+        {
+            var selected = fileList.SelectedItems.FirstOrDefault() ?? fileList.SelectedItem;
+            if (FileListViewModel.IsZipItem(selected))
+            {
+                _fileSystemService.OpenZipInExplorer(selected!.FullPath);
+                return;
+            }
+        }
+
         if (fileList?.SelectedItems.Count > 0)
         {
             _fileSystemService.RevealInExplorer(fileList.SelectedItems.Select(static item => item.FullPath));

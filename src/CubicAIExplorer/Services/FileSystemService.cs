@@ -216,6 +216,29 @@ public sealed class FileSystemService : IFileSystemService
             RevealInExplorer(sanitizedPaths[0]);
     }
 
+    // A zip opens as a folder in Windows Explorer (its compressed-folder view).
+    // Explorer is started on the file itself rather than through the .zip association,
+    // which may belong to another archiver.
+    public void OpenZipInExplorer(string path)
+    {
+        var sanitized = SanitizePath(path);
+        if (sanitized == null) return;
+        if (!File.Exists(sanitized)) return;
+
+        Process.Start(CreateExplorerOpenStartInfo(sanitized));
+    }
+
+    // The path is quoted: it may contain spaces, and a share path starts with two backslashes.
+    public static ProcessStartInfo CreateExplorerOpenStartInfo(string path)
+    {
+        return new ProcessStartInfo
+        {
+            FileName = "explorer.exe",
+            Arguments = $"\"{path}\"",
+            UseShellExecute = true
+        };
+    }
+
     public void OpenInDefaultApp(string path)
     {
         var sanitized = SanitizePath(path);

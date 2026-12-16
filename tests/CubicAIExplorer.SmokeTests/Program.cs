@@ -82,6 +82,8 @@ internal static class Program
             Run("extract archive command", failures, () => TestExtractArchiveCommand(tempRoot));
             Run("extract archive custom destination", failures, () => TestExtractArchiveCustomDestination(tempRoot));
             Run("browse archive request", failures, () => TestBrowseArchiveRequest(tempRoot));
+            Run("zip: opening it or Open in Explorer starts Explorer on the zip", failures, () => TestZipOpensInExplorer(tempRoot));
+            Run("zip: Explorer is started with the quoted path", failures, TestExplorerOpenStartInfo);
             Run("archive browser filter", failures, TestArchiveBrowserFilter);
             Run("shell icon service", failures, () => TestShellIconService(tempRoot));
             Run("bookmarks add + dedupe", failures, () => TestBookmarks(tempRoot));
@@ -1096,6 +1098,66 @@ internal static class Program
         Assert(request != null, "Browse archive should raise an archive browse request.");
         Assert(request!.Entries.Any(entry => entry.FullName == "docs/readme.txt"),
             "Browse archive should include the archive entry listing.");
+    }
+
+    // A zip is not browsed in the app: opening it (double-click / Enter / Open) hands it
+    // to Windows Explorer, and so does Open in Explorer - which for any other file only
+    // selects it in its folder. Browse Archive stays (TestBrowseArchiveRequest).
+    private static void TestZipOpensInExplorer(string root)
+    {
+        var fs = new RecordingFileSystemService(new FileSystemService());
+        var folder = CreateCleanSubdir(root, "zip_opens_in_explorer");
+        var zipPath = Path.Combine(folder, "Sample Files.ZIP");
+        using (var zip = System.IO.Compression.ZipFile.Open(zipPath, System.IO.Compression.ZipArchiveMode.Create))
+            zip.CreateEntry("readme.txt");
+        var sevenZipPath = Path.Combine(folder, "other.7z");
+        File.WriteAllText(sevenZipPath, "not really an archive");
+
+        var vm = new MainViewModel(fs, new FakeClipboardService());
+        vm.NavigateToPath(folder);
+        var fileList = vm.ActiveTab!.FileList;
+        var zipItem = fileList.Items.Single(i => i.Name == "Sample Files.ZIP");
+        var sevenZipItem = fileList.Items.Single(i => i.Name == "other.7z");
+
+        var browseRequests = 0;
+        fileList.ArchiveBrowseRequested += (_, _) => browseRequests++;
+
+        fileList.OpenItemCommand.Execute(zipItem);
+        Assert(string.Equals(fs.LastZipOpenedInExplorer, zipPath, StringComparison.OrdinalIgnoreCase),
+            "Opening a zip should start Explorer on the zip, whatever the case of its extension.");
+        Assert(browseRequests == 0, "Opening a zip should not show the archive browser.");
+
+        fileList.SelectedItems.Clear();
+        fileList.SelectedItem = sevenZipItem;
+        vm.OpenInExplorerCommand.Execute(null);
+        Assert(string.Equals(fs.LastRevealPath, sevenZipPath, StringComparison.OrdinalIgnoreCase),
+            "Open in Explorer on another archive type should still select it in its folder.");
+
+        var otherFolder = CreateCleanSubdir(root, "zip_opens_in_explorer_2");
+        var secondZipPath = Path.Combine(otherFolder, "second.zip");
+        using (var zip = System.IO.Compression.ZipFile.Open(secondZipPath, System.IO.Compression.ZipArchiveMode.Create))
+            zip.CreateEntry("readme.txt");
+        vm.NavigateToPath(otherFolder);
+        fileList = vm.ActiveTab!.FileList;
+        fileList.SelectedItems.Clear();
+        fileList.SelectedItem = fileList.Items.Single(i => i.Name == "second.zip");
+        vm.OpenInExplorerCommand.Execute(null);
+        Assert(string.Equals(fs.LastZipOpenedInExplorer, secondZipPath, StringComparison.OrdinalIgnoreCase),
+            "Open in Explorer on a selected zip should open the zip.");
+        Assert(!string.Equals(fs.LastRevealPath, secondZipPath, StringComparison.OrdinalIgnoreCase),
+            "Open in Explorer on a selected zip should not select it in its folder instead.");
+    }
+
+    // What Explorer is started with. The quotes carry the spaces; a share path keeps both
+    // leading backslashes.
+    private static void TestExplorerOpenStartInfo()
+    {
+        var local = FileSystemService.CreateExplorerOpenStartInfo(@"C:\My Files\a b.zip");
+        Assert(local.FileName == "explorer.exe", "A zip should be opened with explorer.exe.");
+        Assert(local.Arguments == "\"C:\\My Files\\a b.zip\"", $"Unexpected arguments: {local.Arguments}");
+
+        var share = FileSystemService.CreateExplorerOpenStartInfo(@"\\nas\share\My Files\a.zip");
+        Assert(share.Arguments == "\"\\\\nas\\share\\My Files\\a.zip\"", $"Unexpected arguments: {share.Arguments}");
     }
 
     private static void TestArchiveBrowserFilter()
@@ -6026,6 +6088,9 @@ internal static class Program
             LastOpenedFolderPath = path;
         }
 
+        public string? LastZipOpenedInExplorer { get; private set; }
+        public void OpenZipInExplorer(string path) => LastZipOpenedInExplorer = path;
+
         public void LaunchExternalTool(string toolPath, string? arguments, string? workingDirectory = null)
         {
             LastExternalToolPath = toolPath;
@@ -6110,6 +6175,7 @@ internal static class Program
         public void RevealInExplorer(string path) => _inner.RevealInExplorer(path);
         public void RevealInExplorer(IEnumerable<string> paths) => _inner.RevealInExplorer(paths);
         public void OpenInDefaultApp(string path) => _inner.OpenInDefaultApp(path);
+        public void OpenZipInExplorer(string path) => _inner.OpenZipInExplorer(path);
         public void LaunchExternalTool(string toolPath, string? arguments, string? workingDirectory = null) => _inner.LaunchExternalTool(toolPath, arguments, workingDirectory);
         public void ExecuteShellVerb(string path, string verb) => _inner.ExecuteShellVerb(path, verb);
         public void EmptyRecycleBin() => _inner.EmptyRecycleBin();

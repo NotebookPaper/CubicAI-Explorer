@@ -528,7 +528,11 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                 NavigateRequested?.Invoke(this, item.FullPath);
                 break;
             case FileSystemItemType.File:
-                if (IsArchiveItem(item))
+                if (IsZipItem(item))
+                {
+                    _fileSystemService.OpenZipInExplorer(item.FullPath);
+                }
+                else if (IsArchiveItem(item))
                 {
                     BrowseArchive(item);
                 }
@@ -714,6 +718,13 @@ public partial class FileListViewModel : ObservableObject, IDisposable
         {
             _dialogService.ShowMessage($"Browse archive failed: {ex.Message}", "Archive Error", System.Windows.MessageBoxImage.Error);
         }
+    }
+
+    // Zips open in Windows Explorer; the other archive types are browsed in the dialog.
+    public static bool IsZipItem(FileSystemItem? item)
+    {
+        return item is { ItemType: FileSystemItemType.File }
+            && string.Equals(item.Extension, ".zip", StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool IsArchiveItem(FileSystemItem? item)
