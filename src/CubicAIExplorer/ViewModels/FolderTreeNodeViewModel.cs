@@ -138,24 +138,17 @@ public partial class FolderTreeNodeViewModel : ObservableObject
         _isLoadingChildren = true;
         try
         {
-            var previous = Children.Where(c => !c.IsPlaceholder)
-                .ToDictionary(c => c.FullPath, StringComparer.OrdinalIgnoreCase);
+            var kept = Children.Where(c => !c.IsPlaceholder)
+                .Select(c => c.FullPath)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
             // The kept nodes are not looked at again here: checking them would be thrown away.
-            var subdirs = await Task.Run(() => LoadChildEntries(previous.ContainsKey));
+            var subdirs = await Task.Run(() => LoadChildEntries(kept.Contains));
 
-            Children.Clear();
-            foreach (var (dir, hasSubdirs) in subdirs)
+            MergeChildren(subdirs);
+            foreach (var child in Children)
             {
-                if (previous.TryGetValue(dir.FullPath, out var existing))
-                {
-                    Children.Add(existing);
-                    if (existing.IsExpanded)
-                        _ = existing.ReloadChildrenAsync();
-                }
-                else
-                {
-                    Children.Add(CreateChildNode(dir, hasSubdirs));
-                }
+                if (child.IsExpanded && kept.Contains(child.FullPath))
+                    _ = child.ReloadChildrenAsync();
             }
 
             // Also picks up the kept children an interrupted check had not reached yet.
@@ -165,6 +158,114 @@ public partial class FolderTreeNodeViewModel : ObservableObject
         {
             _isLoadingChildren = false;
         }
+    }
+
+    /// <summary>
+    /// Brings this node in line with a listing of its folder that somebody else already made
+    /// (the file list showing it): no disk access here, apart from the background sub-folder
+    /// check of the folders that are new.
+    /// </summary>
+    public void SyncChildren(IEnumerable<FileSystemItem> folders)
+    {
+        if (IsPlaceholder || _isLoadingChildren)
+            return;
+
+        var subdirs = folders
+            .OrderBy(static item => item.Name, NaturalStringComparer.Instance)
+            .Select(static item => (item, (bool?)null))
+            .ToList();
+
+        if (!_hasLoadedChildren)
+        {
+            // Never expanded: only the expander can be out of date.
+            _expanderUnchecked = false;
+            if (subdirs.Count == 0)
+                Children.Clear();
+            else if (Children.Count == 0)
+                Children.Add(CreatePlaceholder(_fileSystemService));
+            return;
+        }
+
+        if (MergeChildren(subdirs))
+            _ = CheckExpandersAsync(++_childListVersion);
+    }
+
+    /// <summary>
+    /// After a file operation changed this folder: re-reads the children if they are loaded
+    /// (one listing), otherwise only finds out whether the node needs an expander.
+    /// </summary>
+    public async Task RefreshAsync()
+    {
+        if (IsPlaceholder || _isLoadingChildren)
+            return;
+
+        if (_hasLoadedChildren)
+        {
+            await ReloadChildrenAsync();
+            return;
+        }
+
+        var showHidden = ShowHidden;
+        bool hasSubdirs;
+        try
+        {
+            hasSubdirs = await Task.Run(() => _fileSystemService.HasSubDirectories(FullPath, showHidden));
+        }
+        catch
+        {
+            return;
+        }
+
+        if (_hasLoadedChildren || _isLoadingChildren)
+            return;
+
+        _expanderUnchecked = false;
+        if (!hasSubdirs)
+            Children.Clear();
+        else if (Children.Count == 0)
+            Children.Add(CreatePlaceholder(_fileSystemService));
+    }
+
+    // Makes Children match the listing while the nodes that stay are left where they are: a
+    // Clear would take the selected node's container away, and the TreeView then selects (and
+    // the window browses to) its parent. Returns whether a node was added.
+    private bool MergeChildren(List<(FileSystemItem Item, bool? HasSubdirs)> subdirs)
+    {
+        var wanted = subdirs.Select(static s => s.Item.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (var i = Children.Count - 1; i >= 0; i--)
+        {
+            var child = Children[i];
+            if (child.IsPlaceholder || !wanted.Contains(child.FullPath))
+            {
+                child.StopExpanderChecks();
+                Children.RemoveAt(i);
+            }
+        }
+
+        var existing = Children.ToDictionary(static c => c.FullPath, StringComparer.OrdinalIgnoreCase);
+        var added = false;
+        for (var i = 0; i < subdirs.Count; i++)
+        {
+            var (dir, hasSubdirs) = subdirs[i];
+            if (!existing.TryGetValue(dir.FullPath, out var node))
+            {
+                Children.Insert(i, CreateChildNode(dir, hasSubdirs));
+                added = true;
+                continue;
+            }
+
+            if (!ReferenceEquals(Children[i], node))
+                Children.Move(Children.IndexOf(node), i);
+
+            // Renamed in case only.
+            if (!string.Equals(node.Name, dir.Name, StringComparison.Ordinal))
+            {
+                node.Name = dir.Name;
+                node.FullPath = dir.FullPath;
+            }
+        }
+
+        return added;
     }
 
     public static FolderTreeNodeViewModel CreateDriveNode(IFileSystemService fs, string name, string path,
