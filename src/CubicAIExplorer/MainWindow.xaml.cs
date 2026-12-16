@@ -1963,7 +1963,7 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void FolderTree_Drop(object sender, DragEventArgs e)
+    private async void FolderTree_Drop(object sender, DragEventArgs e)
     {
         var fileList = ViewModel.ActiveTab?.FileList;
         if (fileList == null || !e.Data.GetDataPresent(DataFormats.FileDrop))
@@ -1978,8 +1978,11 @@ public partial class MainWindow : Window
             return;
 
         var moveFiles = (e.KeyStates & DragDropKeyStates.ControlKey) == 0;
-        fileList.ImportDroppedFiles(droppedPaths, targetNode.FullPath, moveFiles);
         e.Handled = true;
+
+        // Awaited, never blocked on: the copy reports progress through the dispatcher,
+        // so waiting for it here would lock the UI thread and the copy against each other.
+        await fileList.ImportDroppedFilesAsync(droppedPaths, targetNode.FullPath, moveFiles);
     }
 
     private void OpenInExplorer_Click(object sender, RoutedEventArgs e)
