@@ -941,9 +941,12 @@ internal static class Program
 
                 var container = (ListViewItem)list.ItemContainerGenerator.ContainerFromIndex(1);
                 Assert(container != null, "The second file should have a container.");
+                // PreviewMouseLeftButtonDown is not routed itself: each element on the way of
+                // the tunnelling PreviewMouseDown raises it for its own handlers. So that is
+                // the event to send, at the item, for the list's handler to see it.
                 var press = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                 {
-                    RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent
+                    RoutedEvent = Mouse.PreviewMouseDownEvent
                 };
                 container!.RaiseEvent(press);
                 Assert(press.Handled, "The press on a selected item should be kept from the list.");
@@ -952,7 +955,7 @@ internal static class Program
 
                 container.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                 {
-                    RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent
+                    RoutedEvent = Mouse.PreviewMouseUpEvent
                 });
                 PumpDispatcher();
                 Assert(list.SelectedItems.Count == 1 && ReferenceEquals(list.SelectedItem, list.Items[1]),
