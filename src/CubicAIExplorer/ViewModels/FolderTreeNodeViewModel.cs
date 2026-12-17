@@ -117,8 +117,9 @@ public partial class FolderTreeNodeViewModel : ObservableObject
 
         try
         {
+            // A folder that cannot be read expands to nothing, as before.
             var subdirs = await Task.Run(() => LoadChildEntries());
-            PopulateChildren(subdirs);
+            PopulateChildren(subdirs ?? []);
         }
         finally
         {
@@ -143,6 +144,11 @@ public partial class FolderTreeNodeViewModel : ObservableObject
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             // The kept nodes are not looked at again here: checking them would be thrown away.
             var subdirs = await Task.Run(() => LoadChildEntries(kept.Contains));
+
+            // The folder could not be read (share gone): the nodes stay as they are. Merging
+            // an empty list would remove every child, and the selected one with them.
+            if (subdirs == null)
+                return;
 
             MergeChildren(subdirs);
             foreach (var child in Children)
@@ -285,10 +291,14 @@ public partial class FolderTreeNodeViewModel : ObservableObject
 
     // HasSubdirs is null for the children there was no time to check (see ExpanderCheckBudgetMs)
     // and for those skipCheck picks out.
-    private List<(FileSystemItem Item, bool? HasSubdirs)> LoadChildEntries(Func<string, bool>? skipCheck = null)
+    // Null when the folder could not be read.
+    private List<(FileSystemItem Item, bool? HasSubdirs)>? LoadChildEntries(Func<string, bool>? skipCheck = null)
     {
         var showHidden = ShowHidden;
-        var subdirs = _fileSystemService.GetSubDirectories(FullPath, showHidden);
+        var subdirs = _fileSystemService.TryGetSubDirectories(FullPath, showHidden);
+        if (subdirs == null)
+            return null;
+
         var entries = new List<(FileSystemItem Item, bool? HasSubdirs)>(subdirs.Count);
         var timer = Stopwatch.StartNew();
         foreach (var dir in subdirs)

@@ -51,6 +51,12 @@ public partial class FileListViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _transferSummary = string.Empty;
 
+    /// <summary>Why the folder shown could not be read (completely); empty when the list is a full listing.</summary>
+    [ObservableProperty]
+    private string _listingError = string.Empty;
+
+    public const string FolderGoneMessage = "The folder does not exist or cannot be reached. The list shows what was read before.";
+
     [ObservableProperty]
     private int _itemCount;
 
@@ -399,14 +405,11 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
         try
         {
-            var items = _fileSystemService.GetDirectoryContents(path, ShowHiddenFiles);
+            var listing = _fileSystemService.ListDirectory(path, ShowHiddenFiles);
             if (cancellationToken.IsCancellationRequested || loadVersion != _loadDirectoryVersion)
                 return;
 
-            _allItems = items.ToList();
-            ApplyFilter();
-            SelectFolderJustLeft();
-            RaiseDirectoryListed(path);
+            ApplyListing(path, listing);
         }
         catch (OperationCanceledException)
         {
@@ -420,18 +423,28 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
         try
         {
-            var items = await Task.Run(() => _fileSystemService.GetDirectoryContents(path, ShowHiddenFiles), cancellationToken);
+            var listing = await Task.Run(() => _fileSystemService.ListDirectory(path, ShowHiddenFiles), cancellationToken);
             if (cancellationToken.IsCancellationRequested || loadVersion != _loadDirectoryVersion)
                 return;
 
-            _allItems = items.ToList();
-            ApplyFilter();
-            SelectFolderJustLeft();
-            RaiseDirectoryListed(path);
+            ApplyListing(path, listing);
         }
         catch (OperationCanceledException)
         {
         }
+    }
+
+    // A listing that failed (share dropped, access denied) shows what was read plus the
+    // error, and is not announced: the folder tree would take "nothing read" for "folder
+    // is empty" and drop the node's children.
+    private void ApplyListing(string path, DirectoryListing listing)
+    {
+        _allItems = listing.Items.ToList();
+        ListingError = listing.Error ?? string.Empty;
+        ApplyFilter();
+        SelectFolderJustLeft();
+        if (!listing.Failed)
+            RaiseDirectoryListed(path);
     }
 
     private bool PrepareDirectoryLoad(string path, out CancellationToken cancellationToken, out int loadVersion)
@@ -439,10 +452,16 @@ public partial class FileListViewModel : ObservableObject, IDisposable
         cancellationToken = CancellationToken.None;
         loadVersion = 0;
 
-        if (!_fileSystemService.DirectoryExists(path))
-            return false;
-
         var pathChanged = !string.Equals(CurrentPath, path, StringComparison.OrdinalIgnoreCase);
+        if (!_fileSystemService.DirectoryExists(path))
+        {
+            // Re-reading the folder already shown (F5, after an operation) and it is gone:
+            // the list stays as it was, but says so instead of looking up to date.
+            if (!pathChanged && !string.IsNullOrEmpty(path))
+                ListingError = FolderGoneMessage;
+            return false;
+        }
+
         if (pathChanged && ClearFilterOnFolderChange && !string.IsNullOrWhiteSpace(FilterText))
             FilterText = string.Empty;
 
@@ -459,6 +478,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
         _folderJustLeft = pathChanged ? CurrentPath : null;
         CurrentPath = path;
+        ListingError = string.Empty;
         Items.Clear();
         ItemCount = 0;
         UpdateSelectionStatus();

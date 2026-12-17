@@ -1820,6 +1820,24 @@
                             </GridView>
                         </ListView.View>
                     </ListView>
+                    <!-- The folder could not be read (completely): said on the list, not left looking empty or up to date -->
+                    <Border Grid.Column="0" VerticalAlignment="Bottom" Margin="2,0,2,2" Padding="4,2"
+                            Background="#FFF0F0" BorderBrush="#C04040" BorderThickness="1" CornerRadius="2">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ActiveTab.FileList.ListingError, FallbackValue='', TargetNullValue=''}" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock TextWrapping="Wrap">
+                            <Run Text="Could not read this folder:" />
+                            <Run Text="{Binding ActiveTab.FileList.ListingError, Mode=OneWay}" />
+                            <Run Text="Press F5 to try again." />
+                        </TextBlock>
+                    </Border>
 
                     <Popup x:Name="InlineRenamePopup"
                            Grid.Column="0"
@@ -1996,6 +2014,24 @@
                                 </GridView>
                             </ListView.View>
                         </ListView>
+                        <!-- The folder could not be read (completely): said on the list, not left looking empty or up to date -->
+                        <Border Grid.Row="1" VerticalAlignment="Bottom" Margin="2,0,2,2" Padding="4,2"
+                                Background="#FFF0F0" BorderBrush="#C04040" BorderThickness="1" CornerRadius="2">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding RightPaneTab.FileList.ListingError, FallbackValue='', TargetNullValue=''}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock TextWrapping="Wrap">
+                                <Run Text="Could not read this folder:" />
+                                <Run Text="{Binding RightPaneTab.FileList.ListingError, Mode=OneWay}" />
+                                <Run Text="Press F5 to try again." />
+                            </TextBlock>
+                        </Border>
                     </Grid>
 
                 </Grid>

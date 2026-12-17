@@ -29,11 +29,31 @@ public sealed record FileTransferResult(
     FileTransferStatus Status = FileTransferStatus.Success,
     string? ErrorMessage = null);
 
+/// <summary>
+/// One reading of a folder. Error is set when the folder could not be read or the reading
+/// stopped part-way (share gone, access denied): Items then holds only what was read
+/// before that, and must not be taken for the folder's content.
+/// </summary>
+public sealed record DirectoryListing(IReadOnlyList<FileSystemItem> Items, string? Error = null)
+{
+    public bool Failed => Error != null;
+}
+
 public interface IFileSystemService
 {
     IReadOnlyList<FileSystemItem> GetDrives();
     IReadOnlyList<FileSystemItem> GetDirectoryContents(string path, bool showHidden = false);
+
+    /// <summary>GetDirectoryContents that says when it failed instead of returning an empty or partial list.</summary>
+    DirectoryListing ListDirectory(string path, bool showHidden = false)
+        => new(GetDirectoryContents(path, showHidden));
+
     IReadOnlyList<FileSystemItem> GetSubDirectories(string path, bool showHidden = false);
+
+    /// <summary>GetSubDirectories, or null when the folder could not be read (not the same as "has none").</summary>
+    IReadOnlyList<FileSystemItem>? TryGetSubDirectories(string path, bool showHidden = false)
+        => GetSubDirectories(path, showHidden);
+
     bool HasSubDirectories(string path, bool showHidden = false);
     IReadOnlyList<string> GetFiles(string path, bool showHidden = false);
     string GetDisplayName(string path);

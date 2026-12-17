@@ -43,6 +43,7 @@ internal static class Program
             Run("folder tree: a move updates both folders' nodes, undo puts them back", failures, () => TestFolderTreeFollowsMoveAndUndo(tempRoot));
             Run("folder tree: F5 picks up folders changed outside the app", failures, () => TestFolderTreeFollowsRefresh(tempRoot));
             Run("folder tree: a reload keeps the node objects that stay", failures, () => TestFolderTreeReloadKeepsNodes(tempRoot));
+            Run("failed listing: reported as failed, shown in the list, never empties the tree node", failures, () => TestFailedListingKeepsTreeAndSaysSo(tempRoot));
             Run("bookmarks: a freshly created folder can be bookmarked (tree node path, Ctrl+B)", failures, () => TestBookmarkFreshFolder(tempRoot));
             Run("undo copy", failures, () => TestUndoCopy(tempRoot));
             Run("undo move", failures, () => TestUndoMove(tempRoot));
@@ -5618,8 +5619,11 @@ internal static class Program
 
     // Browses to the folder and waits until the tree has expanded down to it and listed it.
     private static (MainViewModel Vm, FolderTreeNodeViewModel Node) OpenFolderWithTree(string folder, params string[] expectedChildren)
+        => OpenFolderWithTree(new FileSystemService(), folder, expectedChildren);
+
+    private static (MainViewModel Vm, FolderTreeNodeViewModel Node) OpenFolderWithTree(IFileSystemService fs, string folder, params string[] expectedChildren)
     {
-        var vm = new MainViewModel(new FileSystemService(), new FakeClipboardService());
+        var vm = new MainViewModel(fs, new FakeClipboardService());
         vm.NavigateToPath(folder);
         FolderTreeNodeViewModel? node = null;
         WaitForTree(() =>
@@ -5675,6 +5679,72 @@ internal static class Program
         WaitForTree(() => TreeChildNames(node).Length == 2);
         Assert(TreeChildNames(node).SequenceEqual(["Alpha", "Zulu"]), "A deleted folder should disappear from the tree.");
         Assert(ReferenceEquals(node.Children[0], alpha), "Deleting one folder should leave the other nodes alone.");
+    }
+
+    // tree_verified.md issue 2: the share drops while F5 re-reads the folder. The listing
+    // comes back empty (or half), and the tree took that for the folder's content.
+    private static void TestFailedListingKeepsTreeAndSaysSo(string root)
+    {
+        // The real service says when it could not read a folder.
+        var real = new FileSystemService();
+        var missing = real.ListDirectory(Path.Combine(root, "no_such_folder_" + Guid.NewGuid().ToString("N")));
+        Assert(missing.Failed && missing.Items.Count == 0 && !string.IsNullOrWhiteSpace(missing.Error),
+            "Listing a folder that is not there should be a failure with a message, not an empty folder.");
+        Assert(real.TryGetSubDirectories(Path.Combine(root, "no_such_folder")) == null,
+            "Sub-folders of a folder that is not there should be 'could not read', not 'none'.");
+
+        var folder = CreateCleanSubdir(root, "tree_failed_listing");
+        Directory.CreateDirectory(Path.Combine(folder, "Alpha"));
+        Directory.CreateDirectory(Path.Combine(folder, "Zulu"));
+        File.WriteAllText(Path.Combine(folder, "note.txt"), "x");
+        var good = real.ListDirectory(folder);
+        Assert(!good.Failed && good.Items.Count == 3, "Listing a readable folder should not be a failure.");
+        Assert(real.TryGetSubDirectories(Path.Combine(folder, "Alpha")) is { Count: 0 },
+            "A readable folder without sub-folders should be an empty list, not a failure.");
+
+        var fs = new RecordingFileSystemService(real);
+        var (vm, node) = OpenFolderWithTree(fs, folder, "Alpha", "Zulu");
+        var fileList = vm.ActiveTab!.FileList;
+        var alpha = node.Children[0];
+        WaitForTree(() => fileList.Items.Count == 3);
+        Assert(string.IsNullOrEmpty(fileList.ListingError), "A good listing should carry no error.");
+
+        // F5 while the share is away: one entry was read, then the connection broke.
+        fs.FailListingOf = folder;
+        fs.PartialListingCount = 1;
+        fileList.RefreshCommand.Execute(null);
+        WaitForTree(() => !string.IsNullOrEmpty(fileList.ListingError));
+        Assert(fileList.ListingError.Contains("network", StringComparison.OrdinalIgnoreCase),
+            $"The list should carry the listing's error, was '{fileList.ListingError}'.");
+        Assert(fileList.Items.Count == 1, $"The list should show what was read before the failure, had {fileList.Items.Count} item(s).");
+        Assert(TreeChildNames(node).SequenceEqual(["Alpha", "Zulu"]),
+            $"A failed listing must not change the tree node, was [{string.Join(", ", TreeChildNames(node))}].");
+        Assert(ReferenceEquals(node.Children[0], alpha), "The tree nodes should be the same objects as before the failed listing.");
+
+        // The tree's own refresh (after an operation in another folder) while the share is away.
+        Task.Run(node.RefreshAsync).GetAwaiter().GetResult();
+        Assert(TreeChildNames(node).SequenceEqual(["Alpha", "Zulu"]),
+            "A tree refresh that cannot read the folder must keep the children it has.");
+
+        // The share is back: F5 clears the error and the tree follows again.
+        fs.FailListingOf = null;
+        Directory.CreateDirectory(Path.Combine(folder, "Mike"));
+        fileList.RefreshCommand.Execute(null);
+        WaitForTree(() => TreeChildNames(node).Length == 3);
+        Assert(string.IsNullOrEmpty(fileList.ListingError), "A good listing should clear the error.");
+        Assert(fileList.Items.Count == 4, "The list should be complete again.");
+        Assert(TreeChildNames(node).SequenceEqual(["Alpha", "Mike", "Zulu"]), "The tree should follow the next good listing.");
+
+        // F5 on a folder that has gone altogether: the list is kept and says so.
+        var gone = CreateCleanSubdir(root, "tree_gone_listing");
+        File.WriteAllText(Path.Combine(gone, "a.txt"), "x");
+        var goneList = new FileListViewModel(real, new FakeClipboardService());
+        goneList.LoadDirectory(gone);
+        Assert(goneList.Items.Count == 1, "The folder should list its file first.");
+        Directory.Delete(gone, recursive: true);
+        goneList.LoadDirectory(gone);
+        Assert(goneList.ListingError == FileListViewModel.FolderGoneMessage, "Re-reading a folder that is gone should say so.");
+        Assert(goneList.Items.Count == 1, "Re-reading a folder that is gone should not pretend it is empty.");
     }
 
     private static void TestFolderTreeFollowsMoveAndUndo(string root)
@@ -6228,6 +6298,25 @@ internal static class Program
         public IReadOnlyList<FileSystemItem> GetDrives() => _inner.GetDrives();
         public IReadOnlyList<FileSystemItem> GetDirectoryContents(string path, bool showHidden = false) => _inner.GetDirectoryContents(path, showHidden);
         public IReadOnlyList<FileSystemItem> GetSubDirectories(string path, bool showHidden = false) => _inner.GetSubDirectories(path, showHidden);
+
+        // A share that drops: listing this folder fails after PartialListingCount entries.
+        public string? FailListingOf { get; set; }
+        public int PartialListingCount { get; set; }
+
+        private bool FailsListing(string path) =>
+            FailListingOf != null && string.Equals(path.TrimEnd('\\'), FailListingOf.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+        public DirectoryListing ListDirectory(string path, bool showHidden = false)
+        {
+            var listing = _inner.ListDirectory(path, showHidden);
+            return FailsListing(path)
+                ? new DirectoryListing(listing.Items.Take(PartialListingCount).ToList(), "The specified network name is no longer available.")
+                : listing;
+        }
+
+        public IReadOnlyList<FileSystemItem>? TryGetSubDirectories(string path, bool showHidden = false)
+            => FailsListing(path) ? null : _inner.TryGetSubDirectories(path, showHidden);
+
         public int HasSubDirectoriesDelayMs { get; set; }
         public int HasSubDirectoriesCallCount;
 

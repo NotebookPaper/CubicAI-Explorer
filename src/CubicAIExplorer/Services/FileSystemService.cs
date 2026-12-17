@@ -57,17 +57,23 @@ public sealed class FileSystemService : IFileSystemService
     }
 
     public IReadOnlyList<FileSystemItem> GetDirectoryContents(string path, bool showHidden = false)
+        => ListDirectory(path, showHidden).Items;
+
+    private const string FolderUnreachableMessage = "The folder does not exist or cannot be reached.";
+
+    public DirectoryListing ListDirectory(string path, bool showHidden = false)
     {
         var sanitized = SanitizePath(path);
-        if (sanitized == null) return [];
+        if (sanitized == null) return new DirectoryListing([], "The path is not valid.");
 
         var items = new List<FileSystemItem>();
         var files = new List<FileSystemItem>();
+        string? error = null;
 
         try
         {
             var dirInfo = new DirectoryInfo(sanitized);
-            if (!dirInfo.Exists) return [];
+            if (!dirInfo.Exists) return new DirectoryListing([], FolderUnreachableMessage);
 
             // One pass over the folder (it used to be read twice, once for folders and once
             // for files - two full listings over the network); folders still come first.
@@ -83,22 +89,26 @@ public sealed class FileSystemService : IFileSystemService
                     files.Add(CreateItem(file));
             }
         }
-        catch (UnauthorizedAccessException) { }
-        catch (IOException) { }
+        catch (UnauthorizedAccessException ex) { error = ex.Message; }
+        catch (IOException ex) { error = ex.Message; }
 
+        // After a failure this is whatever was read before it (a share that dropped mid-listing).
         items.AddRange(files);
-        return items;
+        return new DirectoryListing(items, error);
     }
 
     public IReadOnlyList<FileSystemItem> GetSubDirectories(string path, bool showHidden = false)
+        => TryGetSubDirectories(path, showHidden) ?? [];
+
+    public IReadOnlyList<FileSystemItem>? TryGetSubDirectories(string path, bool showHidden = false)
     {
         var sanitized = SanitizePath(path);
-        if (sanitized == null) return [];
+        if (sanitized == null) return null;
 
         try
         {
             var dirInfo = new DirectoryInfo(sanitized);
-            if (!dirInfo.Exists) return [];
+            if (!dirInfo.Exists) return null;
 
             return dirInfo.EnumerateDirectories()
                 .Where(d => !d.Attributes.HasFlag(FileAttributes.System)
@@ -107,8 +117,8 @@ public sealed class FileSystemService : IFileSystemService
                 .OrderBy(static item => item.Name, NaturalStringComparer.Instance)
                 .ToList();
         }
-        catch (UnauthorizedAccessException) { return []; }
-        catch (IOException) { return []; }
+        catch (UnauthorizedAccessException) { return null; }
+        catch (IOException) { return null; }
     }
 
     public bool HasSubDirectories(string path, bool showHidden = false)
