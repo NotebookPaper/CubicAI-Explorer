@@ -97,6 +97,55 @@ public partial class MainWindow : Window
         SizeChanged += MainWindow_SizeChanged;
     }
 
+    // Drives plugged in or removed after startup: Windows tells every top-level window
+    // (WM_DEVICECHANGE). Several messages come per device, so the refresh waits until
+    // they have stopped for a moment. Network drives mapped or disconnected elsewhere are
+    // often not announced: those are caught when the window is activated, by comparing
+    // the drive letters in use (which asks no drive anything).
+    private System.Windows.Threading.DispatcherTimer? _driveRefreshTimer;
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        (PresentationSource.FromVisual(this) as HwndSource)?.AddHook(DeviceChangeHook);
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        if (DataContext is MainViewModel viewModel)
+            _ = viewModel.RefreshDrivesIfLettersChangedAsync();
+    }
+
+    private IntPtr DeviceChangeHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != DriveChange.WM_DEVICECHANGE)
+            return IntPtr.Zero;
+
+        var eventCode = (int)(wParam.ToInt64() & 0xFFFF);
+        int? deviceType = lParam == IntPtr.Zero ? null : Marshal.ReadInt32(lParam, DriveChange.DeviceTypeOffset);
+        if (DriveChange.IsVolumeArrivalOrRemoval(eventCode, deviceType))
+        {
+            _driveRefreshTimer ??= CreateDriveRefreshTimer();
+            _driveRefreshTimer.Stop();
+            _driveRefreshTimer.Start();
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private System.Windows.Threading.DispatcherTimer CreateDriveRefreshTimer()
+    {
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(750) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (DataContext is MainViewModel viewModel)
+                _ = viewModel.RefreshDrivesAsync();
+        };
+        return timer;
+    }
+
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         EnsureTabStripParts();
@@ -1700,13 +1749,13 @@ public partial class MainWindow : Window
     private void MapNetworkDrive_Click(object sender, RoutedEventArgs e)
     {
         WNetConnectionDialog(new WindowInteropHelper(this).Handle, ResourceTypeDisk);
-        ViewModel.ReloadDrives();
+        _ = ViewModel.RefreshDrivesAsync();
     }
 
     private void DisconnectNetworkDrive_Click(object sender, RoutedEventArgs e)
     {
         WNetDisconnectDialog(new WindowInteropHelper(this).Handle, ResourceTypeDisk);
-        ViewModel.ReloadDrives();
+        _ = ViewModel.RefreshDrivesAsync();
     }
 
     // The arrow beside Back / Forward lists that direction's history, nearest folder first,

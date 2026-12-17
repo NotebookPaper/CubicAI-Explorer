@@ -42,6 +42,14 @@ public sealed record DirectoryListing(IReadOnlyList<FileSystemItem> Items, strin
 public interface IFileSystemService
 {
     IReadOnlyList<FileSystemItem> GetDrives();
+
+    /// <summary>
+    /// The roots of every drive letter in use ("C:\"), ready or not. Must not touch the
+    /// drives themselves: it is the cheap "did the set of drives change" test, run each time
+    /// the window is activated.
+    /// </summary>
+    IReadOnlyList<string> GetDriveRoots() => Environment.GetLogicalDrives();
+
     IReadOnlyList<FileSystemItem> GetDirectoryContents(string path, bool showHidden = false);
 
     /// <summary>GetDirectoryContents that says when it failed instead of returning an empty or partial list.</summary>

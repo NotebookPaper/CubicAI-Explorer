@@ -1540,27 +1540,142 @@ public partial class MainViewModel : ObservableObject, IDisposable
         target.Add(imported);
     }
 
+    // The drive letters as of the last time the drives were read (see GetDriveRoots).
+    private string[] _knownDriveRoots = [];
+    private bool _isRefreshingDrives;
+    private bool _driveRefreshPending;
+
     private void LoadDrives()
     {
-        Drives.Clear();
-        foreach (var root in FolderTreeRoots)
-            root.StopExpanderChecks();
-        FolderTreeRoots.Clear();
-        var drives = _fileSystemService.GetDrives();
-        foreach (var drive in drives)
+        _knownDriveRoots = _fileSystemService.GetDriveRoots().ToArray();
+        ApplyDrives(_fileSystemService.GetDrives());
+    }
+
+    // Makes the drive bar and the tree's roots match the drives, leaving the ones that stay
+    // alone: their nodes keep what is expanded and selected below them. Returns the roots
+    // that are new.
+    private List<string> ApplyDrives(IReadOnlyList<FileSystemItem> drives)
+    {
+        var wanted = drives.Select(static drive => drive.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (var i = Drives.Count - 1; i >= 0; i--)
         {
-            Drives.Add(drive);
-            FolderTreeRoots.Add(FolderTreeNodeViewModel.CreateDriveNode(
-                _fileSystemService, drive.Name, drive.FullPath,
-                () => _userSettings.ShowHiddenFiles));
+            if (!wanted.Contains(Drives[i].FullPath))
+                Drives.RemoveAt(i);
+        }
+
+        for (var i = FolderTreeRoots.Count - 1; i >= 0; i--)
+        {
+            if (!wanted.Contains(FolderTreeRoots[i].FullPath))
+            {
+                FolderTreeRoots[i].StopExpanderChecks();
+                FolderTreeRoots.RemoveAt(i);
+            }
+        }
+
+        var added = new List<string>();
+        for (var i = 0; i < drives.Count; i++)
+        {
+            var drive = drives[i];
+
+            var barIndex = IndexOfPath(Drives, static item => item.FullPath, drive.FullPath);
+            if (barIndex < 0)
+                Drives.Insert(i, drive);
+            else
+            {
+                if (barIndex != i)
+                    Drives.Move(barIndex, i);
+                // A new label or size (another disc in the same drive).
+                if (!string.Equals(Drives[i].Name, drive.Name, StringComparison.Ordinal))
+                    Drives[i] = drive;
+            }
+
+            var treeIndex = IndexOfPath(FolderTreeRoots, static node => node.FullPath, drive.FullPath);
+            if (treeIndex < 0)
+            {
+                FolderTreeRoots.Insert(i, FolderTreeNodeViewModel.CreateDriveNode(
+                    _fileSystemService, drive.Name, drive.FullPath,
+                    () => _userSettings.ShowHiddenFiles));
+                added.Add(drive.FullPath);
+            }
+            else
+            {
+                if (treeIndex != i)
+                    FolderTreeRoots.Move(treeIndex, i);
+                if (!string.Equals(FolderTreeRoots[i].Name, drive.Name, StringComparison.Ordinal))
+                    FolderTreeRoots[i].Name = drive.Name;
+            }
+        }
+
+        return added;
+    }
+
+    private static int IndexOfPath<T>(IList<T> items, Func<T, string> getPath, string path)
+    {
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (string.Equals(getPath(items[i]), path, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// Brings the drive bar and the tree roots up to date after a drive was plugged in,
+    /// removed, mapped or disconnected. The drives are asked on a worker thread (a mapped
+    /// drive that does not answer takes seconds); requests arriving meanwhile are folded
+    /// into one more pass.
+    /// </summary>
+    public async Task RefreshDrivesAsync()
+    {
+        if (_isRefreshingDrives)
+        {
+            _driveRefreshPending = true;
+            return;
+        }
+
+        _isRefreshingDrives = true;
+        try
+        {
+            do
+            {
+                _driveRefreshPending = false;
+                var roots = _fileSystemService.GetDriveRoots().ToArray();
+                var drives = await Task.Run(_fileSystemService.GetDrives);
+                var added = ApplyDrives(drives);
+                _knownDriveRoots = roots;
+
+                // The folder shown is on a drive that just came (back): the tree can follow it again.
+                var currentPath = CurrentPanePath;
+                if (!string.IsNullOrEmpty(currentPath) && added.Any(root => IsSameOrChildPath(root, currentPath)))
+                    SyncFolderTreeToPath(currentPath);
+            }
+            while (_driveRefreshPending);
+        }
+        catch (IOException)
+        {
+            // A drive went away while it was being asked; the next change or activation tries again.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+        finally
+        {
+            _isRefreshingDrives = false;
         }
     }
 
-    // Rebuilds the drive bar and tree roots (after mapping or disconnecting a network drive).
-    public void ReloadDrives()
+    /// <summary>
+    /// For drive changes Windows does not announce (a network drive mapped or disconnected
+    /// from Explorer or a script): compares the drive letters in use with the ones last
+    /// seen - no drive is touched - and refreshes only when they differ.
+    /// </summary>
+    public Task RefreshDrivesIfLettersChangedAsync()
     {
-        LoadDrives();
-        RefreshCurrentPaneState();
+        var roots = _fileSystemService.GetDriveRoots();
+        return roots.SequenceEqual(_knownDriveRoots, StringComparer.OrdinalIgnoreCase)
+            ? Task.CompletedTask
+            : RefreshDrivesAsync();
     }
 
     [RelayCommand]
