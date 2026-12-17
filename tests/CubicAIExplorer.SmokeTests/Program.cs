@@ -888,7 +888,7 @@ internal static class Program
         }
 
         var startFileDrop = MethodBody(codeBehind, "private void StartFileDrop(");
-        Assert(startFileDrop.Contains("ChooseFileDropEffect(e, destination)") && startFileDrop.Contains("effect == DragDropEffects.Move"),
+        Assert(startFileDrop.Contains("ChooseFileDropEffect(e, destination") && startFileDrop.Contains("effect == DragDropEffects.Move"),
             "A drop should move only when the chooser said Move.");
     }
 
