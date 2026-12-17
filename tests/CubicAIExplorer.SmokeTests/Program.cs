@@ -35,6 +35,7 @@ internal static class Program
             Run("multi-select copy command", failures, () => TestMultiSelectCopy(tempRoot));
             Run("drop import copy + move", failures, () => TestDropImport(tempRoot));
             Run("drop effect: Explorer's rules, never outside what the source allows", failures, TestDropEffectChoice);
+            Run("drop effect: the folder tree uses the same rules (other drive / share copies)", failures, TestFolderTreeDropEffect);
             Run("folder copy that fails part-way is reported, not thrown", failures, () => TestFolderCopyFailureIsReported(tempRoot));
             Run("folder copy / move into itself is refused", failures, () => TestFolderTransferIntoItselfIsRefused(tempRoot));
             Run("folder copy: progress per file, Cancel stops between two files and says what is left", failures, () => TestFolderCopyProgressAndCancel(tempRoot));
@@ -179,6 +180,7 @@ internal static class Program
             Run("manage layouts dialog loads", failures, TestManageLayoutsDialogLoads);
             Run("preferences window external tools loads", failures, TestPreferencesWindowExternalToolsLoads);
             Run("main window file list shows startup items", failures, () => TestMainWindowFileListShowsStartupItems(tempRoot));
+            Run("drag: pressing one of several selected files keeps them all selected", failures, () => TestMultiSelectionSurvivesPress(tempRoot));
             Run("bookmark tree interaction hit testing", failures, () => TestBookmarkTreeInteractionHitTesting(tempRoot));
             Run("tab overflow interaction", failures, () => TestTabOverflowInteraction(tempRoot));
             Run("app icon configuration", failures, TestAppIconConfiguration);
@@ -614,6 +616,120 @@ internal static class Program
         Assert(dialogs.Messages.LastOrDefault()?.Contains("incomplete", StringComparison.OrdinalIgnoreCase) == true,
             $"The incomplete folder should be reported: '{dialogs.Messages.LastOrDefault()}'.");
         Assert(!vm.CanUndo, "A copy that only left an incomplete folder should not be offered as Undo Copy.");
+    }
+
+    // A drop on a folder-tree node used to move whatever was dropped, also onto another
+    // drive. Tree nodes are often drive roots and share folders, so those are the targets here.
+    private static void TestFolderTreeDropEffect()
+    {
+        const DragDropEffects explorer = DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link;
+        const DragDropKeyStates mouse = DragDropKeyStates.LeftMouseButton;
+
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"C:\work\a.txt", @"D:\") == DragDropEffects.Copy,
+            "A drop on another drive's root node should copy.");
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"C:\work\a.txt", @"Z:\archive") == DragDropEffects.Copy,
+            "A drop on a folder node of a mapped drive should copy.");
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"C:\work\a.txt", @"\\nas\share") == DragDropEffects.Copy,
+            "A drop on a share's node should copy.");
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"C:\work\a.txt", @"C:\") == DragDropEffects.Move,
+            "A drop on the same drive's root node should move.");
+        Assert(DropEffectChooser.Choose(explorer, mouse, @"C:\a.txt", @"C:\") == DragDropEffects.None,
+            "A file in the drive root dropped on that drive's node is already there.");
+        Assert(DropEffectChooser.Choose(explorer, mouse | DragDropKeyStates.ShiftKey, @"C:\work\a.txt", @"D:\") == DragDropEffects.Move,
+            "Shift should move onto another drive's node.");
+        Assert(DropEffectChooser.Choose(explorer, mouse | DragDropKeyStates.ControlKey, @"C:\work\a.txt", @"C:\other") == DragDropEffects.Copy,
+            "Ctrl should copy onto a node of the same drive.");
+        Assert(DropEffectChooser.Choose(DragDropEffects.Copy | DragDropEffects.Link, mouse, @"C:\work", @"C:\other") == DragDropEffects.Copy,
+            "A folder dragged from the tree itself only offers Copy and Link.");
+
+        // The tree's handlers must get their answer from that chooser, not decide themselves.
+        var codeBehind = File.ReadAllText(Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "CubicAIExplorer", "MainWindow.xaml.cs")));
+        foreach (var handler in new[] { "FolderTree_DragOver", "FolderTree_Drop" })
+        {
+            var body = MethodBody(codeBehind, $"private void {handler}(");
+            Assert(body.Contains("ChooseFileDropEffect(") || body.Contains("StartFileDrop("),
+                $"{handler} should take the drop effect from the shared chooser.");
+            Assert(!body.Contains("DragDropEffects.Move") && !body.Contains("DragDropEffects.Copy"),
+                $"{handler} should not pick Move or Copy on its own.");
+        }
+
+        var startFileDrop = MethodBody(codeBehind, "private void StartFileDrop(");
+        Assert(startFileDrop.Contains("ChooseFileDropEffect(e, destination)") && startFileDrop.Contains("effect == DragDropEffects.Move"),
+            "A drop should move only when the chooser said Move.");
+    }
+
+    // The text of one method of a source file, from its signature to the next method.
+    private static string MethodBody(string source, string signature)
+    {
+        var start = source.IndexOf(signature, StringComparison.Ordinal);
+        Assert(start >= 0, $"'{signature}' should exist.");
+        var next = source.IndexOf("\n    private ", start + signature.Length, StringComparison.Ordinal);
+        return next < 0 ? source[start..] : source[start..next];
+    }
+
+    // Dragging several selected files carried only the one under the mouse: the list
+    // reduces the selection to the pressed item on mouse-down, before the drag starts.
+    private static void TestMultiSelectionSurvivesPress(string root)
+    {
+        Assert(DragSelection.KeepsSelectionOnPress(pressedItemIsSelected: true, selectedCount: 3, clickCount: 1, ModifierKeys.None),
+            "Pressing one of several selected items should keep the selection (a drag may follow).");
+        Assert(!DragSelection.KeepsSelectionOnPress(pressedItemIsSelected: false, selectedCount: 3, clickCount: 1, ModifierKeys.None),
+            "Pressing an item outside the selection should select it as usual.");
+        Assert(!DragSelection.KeepsSelectionOnPress(pressedItemIsSelected: true, selectedCount: 1, clickCount: 1, ModifierKeys.None),
+            "A single selected item needs no special handling.");
+        Assert(!DragSelection.KeepsSelectionOnPress(pressedItemIsSelected: true, selectedCount: 3, clickCount: 2, ModifierKeys.None),
+            "A double-click should reach the list (it opens the item).");
+        Assert(!DragSelection.KeepsSelectionOnPress(pressedItemIsSelected: true, selectedCount: 3, clickCount: 1, ModifierKeys.Control),
+            "Ctrl+click on a selected item should deselect it as usual.");
+        Assert(!DragSelection.KeepsSelectionOnPress(pressedItemIsSelected: true, selectedCount: 3, clickCount: 1, ModifierKeys.Shift),
+            "Shift+click should extend the selection as usual.");
+
+        // In the real window: select three files, press one of them, and all three are still
+        // selected (and are what a drag would carry); releasing without a drag selects just that one.
+        EnsureSmokeApplication();
+        var folder = CreateCleanSubdir(root, "multi_drag");
+        foreach (var name in new[] { "a.txt", "b.txt", "c.txt" })
+            File.WriteAllText(Path.Combine(folder, name), name);
+
+        var vm = new MainViewModel(new FileSystemService(), new FakeClipboardService());
+        vm.NavigateToPath(folder);
+        var window = CreateSmokeMainWindow(vm, 1000, 700);
+        {
+            try
+            {
+                var list = GetNamedElement<ListView>(window, "FileListView");
+                WaitForTree(() => list.Items.Count == 3);
+                list.SelectAll();
+                list.UpdateLayout();
+                PumpDispatcher();
+                var fileList = vm.ActiveTab!.FileList;
+                Assert(fileList.GetSelectedPathsForTransfer().Count == 3, "All three files should be selected before the press.");
+
+                var container = (ListViewItem)list.ItemContainerGenerator.ContainerFromIndex(1);
+                Assert(container != null, "The second file should have a container.");
+                var press = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent
+                };
+                container!.RaiseEvent(press);
+                Assert(press.Handled, "The press on a selected item should be kept from the list.");
+                Assert(fileList.GetSelectedPathsForTransfer().Count == 3,
+                    $"A press on a selected item should leave all three selected, {fileList.GetSelectedPathsForTransfer().Count} left.");
+
+                container.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent
+                });
+                PumpDispatcher();
+                Assert(list.SelectedItems.Count == 1 && ReferenceEquals(list.SelectedItem, list.Items[1]),
+                    "Releasing without dragging should select just the pressed item.");
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
     }
 
     // What a network copy does when a file is in use or access is denied half-way through a

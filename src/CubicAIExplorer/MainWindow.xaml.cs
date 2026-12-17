@@ -1228,6 +1228,12 @@ public partial class MainWindow : Window
         ViewModel.ActivateLeftPane();
         _dragStartPoint = e.GetPosition(FileListView);
         _dragStartedOnItem = FindVisualParent<ListViewItem>(e.OriginalSource as DependencyObject) != null;
+        KeepSelectionForDrag(FileListView, e);
+    }
+
+    private void FileList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        CollapseSelectionAfterClick(FileListView);
     }
 
     private void FileList_MouseMove(object sender, MouseEventArgs e)
@@ -3809,6 +3815,48 @@ public partial class MainWindow : Window
         ViewModel.ActivateRightPane();
         _rightPaneDragStartPoint = e.GetPosition(RightPaneListView);
         _dragStartedOnItem = FindVisualParent<ListViewItem>(e.OriginalSource as DependencyObject) != null;
+        KeepSelectionForDrag(RightPaneListView, e);
+    }
+
+    private void RightPane_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        CollapseSelectionAfterClick(RightPaneListView);
+    }
+
+    // The pressed item when its press was kept from collapsing a multi-selection.
+    private ListViewItem? _pressedSelectedItem;
+
+    // A press on one of several selected items: the list would select just that item at
+    // once, and the drag that follows would carry one file instead of all of them. The
+    // press is taken here (the item still gets the focus); the selection is reduced to the
+    // item on mouse-up if no drag started.
+    private void KeepSelectionForDrag(ListView listView, MouseButtonEventArgs e)
+    {
+        _pressedSelectedItem = null;
+        var source = e.OriginalSource as DependencyObject;
+        var item = FindVisualParent<ListViewItem>(source);
+        if (item == null
+            || FindVisualParent<TextBoxBase>(source) != null
+            || !DragSelection.KeepsSelectionOnPress(item.IsSelected, listView.SelectedItems.Count, e.ClickCount, Keyboard.Modifiers))
+        {
+            return;
+        }
+
+        _pressedSelectedItem = item;
+        item.Focus();
+        e.Handled = true;
+    }
+
+    private void CollapseSelectionAfterClick(ListView listView)
+    {
+        var item = _pressedSelectedItem;
+        _pressedSelectedItem = null;
+        if (item == null)
+            return;
+
+        var dataItem = listView.ItemContainerGenerator.ItemFromContainer(item);
+        if (dataItem != DependencyProperty.UnsetValue)
+            listView.SelectedItem = dataItem;
     }
 
     private void RightPane_MouseMove(object sender, MouseEventArgs e)
@@ -3828,6 +3876,9 @@ public partial class MainWindow : Window
             return;
 
         if (fileList == null) return;
+
+        // A drag starts: the kept multi-selection is what is dragged, and stays selected.
+        _pressedSelectedItem = null;
 
         var paths = fileList.GetSelectedPathsForTransfer();
         if (paths.Count == 0) return;
