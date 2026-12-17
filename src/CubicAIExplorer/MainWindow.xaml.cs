@@ -280,8 +280,9 @@ public partial class MainWindow : Window
 
     // Every key press passes here after the control with the focus has had it and before
     // the window's key bindings (the file commands) get it. A text box takes the editing
-    // keys it can use itself; the ones it leaves - F2, Ctrl+D, and whatever else it may
-    // decline - stop here instead of renaming, duplicating or deleting files.
+    // keys it can use itself; the ones it leaves - F2, Ctrl+D, Ctrl+N, Ctrl+R and whatever
+    // else it may decline - stop here instead of renaming, duplicating or creating files.
+    // TextBoxKeys lists the few shortcuts that do reach the window while typing.
     private void RootPanel_KeyDown(object sender, KeyEventArgs e)
     {
         if (Keyboard.FocusedElement is not (TextBoxBase or PasswordBox))

@@ -1606,7 +1606,12 @@ internal static class Program
             (Key.Back, none, "Backspace"), (Key.Back, ctrl, "Ctrl+Backspace"),
             (Key.Home, none, "Home"), (Key.End, shift, "Shift+End"),
             (Key.Left, none, "Left"), (Key.Right, ctrl | shift, "Ctrl+Shift+Right"), (Key.Up, none, "Up"), (Key.Down, none, "Down"),
-            (Key.F2, none, "F2"), (Key.D, ctrl, "Ctrl+D")
+            (Key.F2, none, "F2"), (Key.D, ctrl, "Ctrl+D"),
+            // Ember's check of bbc16b7: these still reached the files.
+            (Key.R, ctrl, "Ctrl+R"), (Key.N, ctrl, "Ctrl+N"), (Key.N, ctrl | shift, "Ctrl+Shift+N"),
+            (Key.B, ctrl, "Ctrl+B"), (Key.A, ctrl | shift, "Ctrl+Shift+A"),
+            // Not bound today: a Ctrl shortcut nobody has decided about stays with the text box.
+            (Key.K, ctrl, "Ctrl+K"), (Key.G, ctrl | shift, "Ctrl+Shift+G")
         ];
         foreach (var (key, modifiers, what) in textKeys)
             Assert(TextBoxKeys.BelongsToTextBox(key, modifiers), $"{what} in a text box should stay with the text.");
@@ -1614,6 +1619,10 @@ internal static class Program
         (Key Key, ModifierKeys Modifiers, string What)[] windowKeys =
         [
             (Key.T, ctrl, "Ctrl+T"), (Key.W, ctrl, "Ctrl+W"), (Key.L, ctrl, "Ctrl+L"), (Key.F, ctrl, "Ctrl+F"),
+            (Key.T, ctrl | shift, "Ctrl+Shift+T"), (Key.F4, ctrl, "Ctrl+F4"), (Key.E, ctrl, "Ctrl+E"),
+            (Key.Tab, ctrl, "Ctrl+Tab"), (Key.Tab, ctrl | shift, "Ctrl+Shift+Tab"), (Key.PageDown, ctrl, "Ctrl+PgDn"),
+            (Key.L, ctrl | shift, "Ctrl+Shift+L"), (Key.D4, ctrl, "Ctrl+4"), (Key.F7, none, "F7"),
+            (Key.BrowserBack, none, "the Back key"), (Key.Q, ctrl | ModifierKeys.Alt, "AltGr+Q (types @ on a German keyboard)"),
             (Key.F4, none, "F4"), (Key.F5, none, "F5"), (Key.F6, none, "F6"), (Key.F11, none, "F11"),
             (Key.Left, ModifierKeys.Alt, "Alt+Left"), (Key.Right, ModifierKeys.Alt, "Alt+Right"),
             (Key.D, ModifierKeys.Alt, "Alt+D"), (Key.Return, ModifierKeys.Alt, "Alt+Enter"),
@@ -1623,33 +1632,47 @@ internal static class Program
         foreach (var (key, modifiers, what) in windowKeys)
             Assert(!TextBoxKeys.BelongsToTextBox(key, modifiers), $"{what} should not be held back by a text box.");
 
-        // The window's own bindings: none that works on the selected files may get a key
-        // typed into a text box.
-        string[] fileCommands =
+        // The window's own bindings, read from MainWindow.xaml: each one either is on the
+        // short list of commands that work while typing, or its key stays with the text box.
+        // A binding added later fails here until it is put on one side or the other.
+        string[] reachWindowWhileTyping =
+        [
+            "NewTabCommand", "UndoCloseTabCommand", "CloseTabCommand", "NavigateToAddressCommand", "RefreshCommand",
+            "GoBackCommand", "GoForwardCommand", "ShowPropertiesCommand", "SearchInFolderCommand",
+            "ToggleDualPaneCommand", "TogglePreviewCommand"
+        ];
+        string[] staysWithTextBox =
         [
             "CopyCommand", "CutCommand", "PasteCommand", "DeleteCommand", "PermanentDeleteCommand", "RenameCommand",
-            "UndoCommand", "RedoCommand", "SelectAllCommand", "NavigateUpCommand", "DuplicateCommand"
+            "UndoCommand", "RedoCommand", "SelectAllCommand", "InvertSelectionCommand", "NavigateUpCommand",
+            "DuplicateCommand", "CopyPathCommand", "NewFolderCommand", "NewFileCommand", "AddBookmarkCommand"
         ];
         var xaml = File.ReadAllText(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "CubicAIExplorer", "MainWindow.xaml")));
         var bindings = System.Text.RegularExpressions.Regex.Matches(
             xaml, "<KeyBinding Key=\"(?<key>\\w+)\"(?: Modifiers=\"(?<mods>[\\w+]+)\")? Command=\"\\{Binding (?<command>[\\w.]+)\\}\"");
         Assert(bindings.Count >= 30, $"Expected the window's key bindings in MainWindow.xaml, found {bindings.Count}.");
-        var checkedBindings = 0;
+        Assert(bindings.Count == System.Text.RegularExpressions.Regex.Matches(xaml, "<KeyBinding ").Count,
+            "Every KeyBinding in MainWindow.xaml should be readable by this test.");
+        var heldBack = 0;
         foreach (System.Text.RegularExpressions.Match binding in bindings)
         {
             var command = binding.Groups["command"].Value.Split('.').Last();
-            if (!fileCommands.Contains(command))
-                continue;
+            var reaches = reachWindowWhileTyping.Contains(command);
+            Assert(reaches || staysWithTextBox.Contains(command),
+                $"{command} is bound to a key in MainWindow.xaml but not decided here: may it run while a text box has the focus?");
 
             var key = (Key)new KeyConverter().ConvertFromInvariantString(binding.Groups["key"].Value)!;
             var modifiers = binding.Groups["mods"].Success
                 ? (ModifierKeys)new ModifierKeysConverter().ConvertFromInvariantString(binding.Groups["mods"].Value)!
                 : ModifierKeys.None;
-            Assert(TextBoxKeys.BelongsToTextBox(key, modifiers),
-                $"{binding.Groups["mods"].Value} {key} runs {command} on the files; in a text box it should stay with the text.");
-            checkedBindings++;
+            Assert(TextBoxKeys.BelongsToTextBox(key, modifiers) == !reaches,
+                reaches
+                    ? $"{binding.Groups["mods"].Value} {key} ({command}) should work while a text box has the focus."
+                    : $"{binding.Groups["mods"].Value} {key} runs {command}; in a text box it should stay with the text.");
+            if (!reaches)
+                heldBack++;
         }
-        Assert(checkedBindings >= 14, $"Expected at least 14 file-command key bindings, checked {checkedBindings}.");
+        Assert(heldBack >= 20, $"Expected at least 20 held-back key bindings, found {heldBack}.");
     }
 
     // A zip is not browsed in the app: opening it (double-click / Enter / Open) hands it
