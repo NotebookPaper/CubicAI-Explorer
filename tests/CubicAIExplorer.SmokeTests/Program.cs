@@ -38,6 +38,7 @@ internal static class Program
             Run("drop effect: the folder tree uses the same rules (other drive / share copies)", failures, TestFolderTreeDropEffect);
             Run("virtual file drop: descriptor parsing, unsafe names refused, staging, import with conflict handling", failures, () => TestVirtualFileDrop(tempRoot));
             Run("drag session: the dragged list is read once per drag, a refusal logged once", failures, TestDragSessionTracker);
+            Run("drives: a drive that appears / disappears updates drive bar and tree roots, the others are kept", failures, () => TestDrivesFollowChanges(tempRoot));
             Run("folder copy that fails part-way is reported, not thrown", failures, () => TestFolderCopyFailureIsReported(tempRoot));
             Run("folder copy / move into itself is refused", failures, () => TestFolderTransferIntoItselfIsRefused(tempRoot));
             Run("folder copy: progress per file, Cancel stops between two files and says what is left", failures, () => TestFolderCopyProgressAndCancel(tempRoot));
@@ -786,6 +787,68 @@ internal static class Program
         tracker.End();
         var next = tracker.Get(new object(), 120001, Read);
         Assert(reads == 3 && !next.RefusalLogged, "After a drop the next event starts a new drag at once.");
+    }
+
+    // Drives plugged in or mapped after startup never showed up: the drives were read once.
+    private static void TestDrivesFollowChanges(string root)
+    {
+        Assert(DriveChange.IsVolumeArrivalOrRemoval(DriveChange.DBT_DEVICEARRIVAL, DriveChange.DBT_DEVTYP_VOLUME), "A volume arriving should count.");
+        Assert(DriveChange.IsVolumeArrivalOrRemoval(DriveChange.DBT_DEVICEREMOVECOMPLETE, DriveChange.DBT_DEVTYP_VOLUME), "A volume removed should count.");
+        Assert(!DriveChange.IsVolumeArrivalOrRemoval(DriveChange.DBT_DEVICEARRIVAL, 5), "A device interface arriving (no volume) should not count.");
+        Assert(!DriveChange.IsVolumeArrivalOrRemoval(0x0007, null), "DBT_DEVNODES_CHANGED (sent in bursts, no details) should not count.");
+        Assert(!DriveChange.IsVolumeArrivalOrRemoval(0x8003, DriveChange.DBT_DEVTYP_VOLUME), "A pending removal is not a removal yet.");
+
+        static FileSystemItem Drive(string name, string path) => new()
+        {
+            Name = name,
+            FullPath = path,
+            ItemType = FileSystemItemType.Drive
+        };
+
+        var driveC = CreateCleanSubdir(root, "drive_c");
+        var driveE = CreateCleanSubdir(root, "drive_e");
+        var driveZ = CreateCleanSubdir(root, "drive_z");
+        Directory.CreateDirectory(Path.Combine(driveC, "Docs", "Deep"));
+
+        var fs = new RecordingFileSystemService(new FileSystemService()) { DrivesOverride = [Drive("C:", driveC), Drive("Z:", driveZ)] };
+        var vm = new MainViewModel(fs, new FakeClipboardService());
+        Assert(vm.Drives.Select(static d => d.Name).SequenceEqual(["C:", "Z:"]) && vm.FolderTreeRoots.Count == 2, "Startup should show both drives.");
+
+        var nodeC = vm.FolderTreeRoots[0];
+        Task.Run(nodeC.LoadChildrenAsync).GetAwaiter().GetResult();
+        nodeC.IsExpanded = true;
+        Assert(TreeChildNames(nodeC).SequenceEqual(["Docs"]), "The stand-in drive should list its folder.");
+        var docsNode = nodeC.Children[0];
+
+        // Nothing changed: activating the window must not ask the drives anything.
+        var callsBefore = fs.GetDrivesCallCount;
+        WaitForTask(vm.RefreshDrivesIfLettersChangedAsync());
+        Assert(fs.GetDrivesCallCount == callsBefore, "With the same drive letters the drives should not be read again.");
+
+        // A stick is plugged in between C: and Z:.
+        fs.DrivesOverride = [Drive("C:", driveC), Drive("E: (STICK)", driveE), Drive("Z:", driveZ)];
+        WaitForTask(vm.RefreshDrivesIfLettersChangedAsync());
+        Assert(vm.Drives.Select(static d => d.Name).SequenceEqual(["C:", "E: (STICK)", "Z:"]),
+            $"The new drive should appear in the drive bar in order, was [{string.Join(", ", vm.Drives.Select(static d => d.Name))}].");
+        Assert(vm.FolderTreeRoots.Select(static n => n.FullPath).SequenceEqual([driveC, driveE, driveZ]), "The new drive should appear among the tree roots in order.");
+        Assert(ReferenceEquals(vm.FolderTreeRoots[0], nodeC) && nodeC.IsExpanded && ReferenceEquals(nodeC.Children[0], docsNode),
+            "The drives that stay should keep their nodes, expanded as they were.");
+        Assert(fs.GetDrivesCallCount == callsBefore + 1, "One change should read the drives once.");
+
+        // A new label on a drive that stays (another disc), and the mapped drive goes away.
+        fs.DrivesOverride = [Drive("C:", driveC), Drive("E: (OTHER)", driveE)];
+        WaitForTask(vm.RefreshDrivesAsync());
+        Assert(vm.Drives.Select(static d => d.Name).SequenceEqual(["C:", "E: (OTHER)"]) && vm.FolderTreeRoots.Count == 2,
+            "A removed drive should disappear and a changed label should show.");
+        Assert(vm.FolderTreeRoots[1].Name == "E: (OTHER)" && ReferenceEquals(vm.FolderTreeRoots[0], nodeC),
+            "The tree root should take the new label; the other root should be untouched.");
+    }
+
+    private static void WaitForTask(Task task, int timeoutMs = 10000)
+    {
+        WaitFor(() => { DoEvents(); return task.IsCompleted; }, timeoutMs);
+        Assert(task.IsCompleted, "The operation did not finish in time.");
+        task.GetAwaiter().GetResult();
     }
 
     // A drop on a folder-tree node used to move whatever was dropped, also onto another
@@ -6769,7 +6832,18 @@ internal static class Program
         public string? LastShellVerb { get; private set; }
         public int EmptyRecycleBinCallCount { get; private set; }
 
-        public IReadOnlyList<FileSystemItem> GetDrives() => _inner.GetDrives();
+        // Stand-in drives (any folders will do), to plug in and pull out during a test.
+        public List<FileSystemItem>? DrivesOverride { get; set; }
+        public int GetDrivesCallCount;
+
+        public IReadOnlyList<FileSystemItem> GetDrives()
+        {
+            Interlocked.Increment(ref GetDrivesCallCount);
+            return DrivesOverride?.ToList() ?? _inner.GetDrives();
+        }
+
+        public IReadOnlyList<string> GetDriveRoots()
+            => DrivesOverride?.Select(static drive => drive.FullPath).ToArray() ?? _inner.GetDriveRoots();
         public IReadOnlyList<FileSystemItem> GetDirectoryContents(string path, bool showHidden = false) => _inner.GetDirectoryContents(path, showHidden);
         public IReadOnlyList<FileSystemItem> GetSubDirectories(string path, bool showHidden = false) => _inner.GetSubDirectories(path, showHidden);
 
