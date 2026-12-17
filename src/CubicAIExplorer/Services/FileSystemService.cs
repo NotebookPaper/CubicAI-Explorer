@@ -396,27 +396,44 @@ public sealed class FileSystemService : IFileSystemService
             .Cast<string>()
             .ToArray();
 
-        var processedCount = 0;
+        // Progress counts files, not top-level items: one big folder is one item.
+        // Without a context (undo, tests) nobody watches, so nothing is counted.
+        var progress = new TransferProgress(operationContext, countsFiles: operationContext != null);
+        if (operationContext != null)
+        {
+            try
+            {
+                progress.Total = CountFilesToCopy(sanitizedSources, progress);
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancelled while counting: nothing was copied yet.
+            }
+        }
+
         foreach (var source in sanitizedSources)
         {
-            operationContext?.CancellationToken.ThrowIfCancellationRequested();
+            // A cancelled copy returns what it did instead of throwing it away: the items
+            // already copied stay in the results (and in undo), the rest are marked Canceled
+            // without another look at the disk.
+            if (progress.IsCancellationRequested)
+            {
+                results.Add(new FileTransferResult(source, string.Empty, IsDirectory: false, FileTransferStatus.Canceled));
+                continue;
+            }
 
             if (File.Exists(source))
             {
                 results.Add(CopyFile(source, destination, collisionResolution));
+                progress.FileDone(source);
             }
             else if (Directory.Exists(source))
             {
-                results.Add(CopyDirectory(source, destination, collisionResolution));
+                results.Add(CopyDirectory(source, destination, collisionResolution, progress));
             }
-
-            processedCount++;
-            operationContext?.ReportProgress(
-                processedCount,
-                sanitizedSources.Length,
-                Path.GetFileName(source.TrimEnd('\\')));
         }
 
+        progress.ReportNow();
         return results;
     }
 
@@ -436,11 +453,16 @@ public sealed class FileSystemService : IFileSystemService
             .Cast<string>()
             .ToArray();
 
-        var processedCount = 0;
+        // Steps are top-level items (a move on one volume is a rename, there is nothing to
+        // count); a folder that has to be copied to another volume shows its files as detail.
+        var progress = new TransferProgress(operationContext, countsFiles: false) { Total = sanitizedSources.Length };
         foreach (var source in sanitizedSources)
         {
-            operationContext?.CancellationToken.ThrowIfCancellationRequested();
-            processedCount++;
+            if (progress.IsCancellationRequested)
+            {
+                results.Add(new FileTransferResult(source, string.Empty, IsDirectory: false, FileTransferStatus.Canceled));
+                continue;
+            }
 
             if (File.Exists(source))
             {
@@ -448,10 +470,7 @@ public sealed class FileSystemService : IFileSystemService
                 if (!string.IsNullOrWhiteSpace(sourceDir)
                     && string.Equals(sourceDir.TrimEnd('\\'), destination.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
                 {
-                    operationContext?.ReportProgress(
-                        processedCount,
-                        sanitizedSources.Length,
-                        Path.GetFileName(source.TrimEnd('\\')));
+                    progress.StepDone(source);
                     continue;
                 }
 
@@ -463,22 +482,17 @@ public sealed class FileSystemService : IFileSystemService
                 if (!string.IsNullOrWhiteSpace(sourceParent)
                     && string.Equals(sourceParent.TrimEnd('\\'), destination.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
                 {
-                    operationContext?.ReportProgress(
-                        processedCount,
-                        sanitizedSources.Length,
-                        Path.GetFileName(source.TrimEnd('\\')));
+                    progress.StepDone(source);
                     continue;
                 }
 
-                results.Add(MoveDirectoryEntry(source, destination, collisionResolution));
+                results.Add(MoveDirectoryEntry(source, destination, collisionResolution, progress));
             }
 
-            operationContext?.ReportProgress(
-                processedCount,
-                sanitizedSources.Length,
-                Path.GetFileName(source.TrimEnd('\\')));
+            progress.StepDone(source);
         }
 
+        progress.ReportNow();
         return results;
     }
 
@@ -1046,26 +1060,63 @@ public sealed class FileSystemService : IFileSystemService
     private static string? GetExistingPath(string? path)
         => !string.IsNullOrWhiteSpace(path) && Directory.Exists(path) ? path : null;
 
-    private static void CopyDirectoryRecursive(string sourcePath, string destinationPath)
+    // Cancel is checked before every file and every folder, so a cancelled copy stops
+    // between two files: File.Copy either finishes a file or removes what it wrote.
+    private static void CopyDirectoryRecursive(string sourcePath, string destinationPath, TransferProgress? progress = null)
     {
+        progress?.ThrowIfCancellationRequested();
         Directory.CreateDirectory(destinationPath);
 
         foreach (var file in Directory.EnumerateFiles(sourcePath))
         {
+            progress?.ThrowIfCancellationRequested();
             var fileName = Path.GetFileName(file);
             var targetFile = Path.Combine(destinationPath, fileName);
             File.Copy(file, targetFile, overwrite: false);
+            progress?.FileDone(file);
         }
 
         foreach (var directory in Directory.EnumerateDirectories(sourcePath))
         {
             var dirName = Path.GetFileName(directory);
             var targetDirectory = Path.Combine(destinationPath, dirName);
-            CopyDirectoryRecursive(directory, targetDirectory);
+            CopyDirectoryRecursive(directory, targetDirectory, progress);
         }
     }
 
-    private static void MoveDirectory(string sourcePath, string destinationPath)
+    // The same walk as CopyDirectoryRecursive, listing only. A folder that cannot be read
+    // is counted as far as it goes; the copy itself reports the error.
+    private static int CountFilesToCopy(IEnumerable<string> sources, TransferProgress progress)
+    {
+        var count = 0;
+        foreach (var source in sources)
+        {
+            if (File.Exists(source))
+                count++;
+            else if (Directory.Exists(source))
+                count += CountFilesRecursive(source, progress);
+        }
+
+        return count;
+    }
+
+    private static int CountFilesRecursive(string path, TransferProgress progress)
+    {
+        progress.ThrowIfCancellationRequested();
+        var count = 0;
+        try
+        {
+            count += Directory.EnumerateFiles(path).Count();
+            foreach (var directory in Directory.EnumerateDirectories(path))
+                count += CountFilesRecursive(directory, progress);
+        }
+        catch (UnauthorizedAccessException) { }
+        catch (IOException) { }
+
+        return count;
+    }
+
+    private static void MoveDirectory(string sourcePath, string destinationPath, TransferProgress? progress = null)
     {
         try
         {
@@ -1074,8 +1125,76 @@ public sealed class FileSystemService : IFileSystemService
         catch (IOException)
         {
             // Cross-volume moves can fail; fallback to copy + delete.
-            CopyDirectoryRecursive(sourcePath, destinationPath);
+            // The source is deleted only after the whole copy went through, so a
+            // cancelled or failed move leaves it complete.
+            CopyDirectoryRecursive(sourcePath, destinationPath, progress);
             Directory.Delete(sourcePath, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// Progress and cancellation of one copy / move. Reports reach the UI through a
+    /// blocking dispatcher call, so they are throttled: at most one every 100 ms,
+    /// plus the first and the last.
+    /// </summary>
+    private sealed class TransferProgress
+    {
+        private const int MinReportIntervalMs = 100;
+        private readonly IFileOperationContext? _context;
+        private readonly bool _countsFiles;
+        private readonly Stopwatch _sinceLastReport = new();
+        private string _lastDetail = string.Empty;
+
+        public TransferProgress(IFileOperationContext? context, bool countsFiles)
+        {
+            _context = context;
+            _countsFiles = countsFiles;
+        }
+
+        public int Completed { get; set; }
+        public int Total { get; set; }
+
+        /// <summary>Files copied so far, whether or not they count as steps.</summary>
+        public int FilesCopied { get; private set; }
+
+        public bool IsCancellationRequested => _context?.CancellationToken.IsCancellationRequested == true;
+
+        public void ThrowIfCancellationRequested() => _context?.CancellationToken.ThrowIfCancellationRequested();
+
+        /// <summary>One file was copied (on its own or inside a folder).</summary>
+        public void FileDone(string path)
+        {
+            FilesCopied++;
+            if (_countsFiles)
+                Completed++;
+            ReportThrottled(path);
+        }
+
+        /// <summary>One top-level item of a move is finished.</summary>
+        public void StepDone(string path)
+        {
+            Completed++;
+            ReportThrottled(path);
+        }
+
+        private void ReportThrottled(string path)
+        {
+            _lastDetail = Path.GetFileName(path.TrimEnd('\\'));
+            if (_context == null)
+                return;
+            if (_sinceLastReport.IsRunning && _sinceLastReport.ElapsedMilliseconds < MinReportIntervalMs)
+                return;
+
+            ReportNow();
+        }
+
+        public void ReportNow()
+        {
+            if (_context == null)
+                return;
+
+            _sinceLastReport.Restart();
+            _context.ReportProgress(Completed, Math.Max(Total, Completed), _lastDetail);
         }
     }
 
@@ -1105,7 +1224,8 @@ public sealed class FileSystemService : IFileSystemService
 
     private const string DestinationInsideSourceMessage = "The destination folder is the source folder or one of its subfolders.";
 
-    private FileTransferResult CopyDirectory(string source, string destinationDirectory, FileTransferCollisionResolution collisionResolution)
+    private FileTransferResult CopyDirectory(string source, string destinationDirectory, FileTransferCollisionResolution collisionResolution,
+        TransferProgress? progress = null)
     {
         // Copying a folder into itself never ends: every pass finds the copy it just made.
         if (IsPathWithinDirectory(destinationDirectory, source))
@@ -1118,14 +1238,24 @@ public sealed class FileSystemService : IFileSystemService
         if (collisionResolution == FileTransferCollisionResolution.Replace && Directory.Exists(targetPath))
         {
             return PerformStageAndRename(source, targetPath, isDirectory: true,
-                CopyDirectoryRecursive,
+                (src, dst) => CopyDirectoryRecursive(src, dst, progress),
                 DeleteBackup);
         }
 
+        var filesBefore = progress?.FilesCopied ?? 0;
         try
         {
-            CopyDirectoryRecursive(source, targetPath);
+            CopyDirectoryRecursive(source, targetPath, progress);
             return new FileTransferResult(source, targetPath, IsDirectory: true);
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopped between two files: what is there is whole, but the folder is not.
+            var copied = (progress?.FilesCopied ?? 0) - filesBefore;
+            var message = Directory.Exists(targetPath)
+                ? $"Canceled after {copied} file(s); the destination folder is incomplete: {targetPath}"
+                : "Canceled before anything was copied.";
+            return new FileTransferResult(source, targetPath, IsDirectory: true, FileTransferStatus.Canceled, message);
         }
         catch (Exception ex)
         {
@@ -1161,7 +1291,8 @@ public sealed class FileSystemService : IFileSystemService
         }
     }
 
-    private FileTransferResult MoveDirectoryEntry(string source, string destinationDirectory, FileTransferCollisionResolution collisionResolution)
+    private FileTransferResult MoveDirectoryEntry(string source, string destinationDirectory, FileTransferCollisionResolution collisionResolution,
+        TransferProgress? progress = null)
     {
         // Directory.Move refuses this, and the copy + delete fallback would copy without end.
         if (IsPathWithinDirectory(destinationDirectory, source))
@@ -1174,14 +1305,24 @@ public sealed class FileSystemService : IFileSystemService
         if (collisionResolution == FileTransferCollisionResolution.Replace && Directory.Exists(targetPath))
         {
             return PerformStageAndRename(source, targetPath, isDirectory: true,
-                MoveDirectory,
+                (src, dst) => MoveDirectory(src, dst, progress),
                 DeleteBackup);
         }
 
+        var filesBefore = progress?.FilesCopied ?? 0;
         try
         {
-            MoveDirectory(source, targetPath);
+            MoveDirectory(source, targetPath, progress);
             return new FileTransferResult(source, targetPath, IsDirectory: true);
+        }
+        catch (OperationCanceledException)
+        {
+            // Only the copy to another volume can be cancelled; the source is still complete.
+            var copied = (progress?.FilesCopied ?? 0) - filesBefore;
+            var message = Directory.Exists(targetPath)
+                ? $"Canceled after {copied} file(s). Nothing was removed from the source; the destination folder is incomplete: {targetPath}"
+                : "Canceled before anything was moved.";
+            return new FileTransferResult(source, targetPath, IsDirectory: true, FileTransferStatus.Canceled, message);
         }
         catch (Exception ex)
         {
@@ -1227,6 +1368,12 @@ public sealed class FileSystemService : IFileSystemService
                 cleanupAction(tempPath);
                 return new FileTransferResult(source, targetPath, isDirectory, FileTransferStatus.Failed, "Final swap failed: " + ex.Message);
             }
+        }
+        catch (OperationCanceledException)
+        {
+            cleanupAction(tempPath);
+            return new FileTransferResult(source, targetPath, isDirectory, FileTransferStatus.Canceled,
+                "Canceled; the existing item was left as it was.");
         }
         catch (Exception ex)
         {

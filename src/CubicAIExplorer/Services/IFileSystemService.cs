@@ -16,7 +16,10 @@ public enum FileTransferStatus
 {
     Success,
     Skipped,
-    Failed
+    Failed,
+
+    /// <summary>Cancel was pressed before this item was finished (or started). ErrorMessage says what was left behind.</summary>
+    Canceled
 }
 
 public sealed record FileTransferResult(

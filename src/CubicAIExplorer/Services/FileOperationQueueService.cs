@@ -125,11 +125,13 @@ public sealed partial class FileOperationQueueService : ObservableObject, IFileO
             SetBusyState(description, cancellationTokenSource, isBusy: true);
             var context = new FileOperationContext(this, cancellationTokenSource.Token);
             var result = await Task.Run(() => operation(context), cancellationTokenSource.Token).ConfigureAwait(false);
+            // A copy that is cancelled returns what it got done instead of throwing.
+            var canceled = cancellationTokenSource.IsCancellationRequested;
             SetCompletionState(
                 description,
-                $"{description} completed.",
+                canceled ? $"{description} canceled." : $"{description} completed.",
                 detailText: CurrentOperationDetailText,
-                status: FileOperationQueueHistoryStatus.Succeeded);
+                status: canceled ? FileOperationQueueHistoryStatus.Canceled : FileOperationQueueHistoryStatus.Succeeded);
             return result;
         }
         catch (OperationCanceledException)

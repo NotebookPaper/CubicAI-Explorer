@@ -1971,6 +1971,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
         var successCount = transferResults.Count(static result => result.Status == FileTransferStatus.Success);
         var skippedCount = transferResults.Count(static result => result.Status == FileTransferStatus.Skipped);
         var failedCount = transferResults.Count(static result => result.Status == FileTransferStatus.Failed);
+        var canceledCount = transferResults.Count(static result => result.Status == FileTransferStatus.Canceled);
 
         var parts = new List<string>();
         if (successCount > 0)
@@ -1979,6 +1980,8 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             parts.Add($"Skipped {skippedCount}");
         if (failedCount > 0)
             parts.Add($"Failed {failedCount}");
+        if (canceledCount > 0)
+            parts.Add($"Canceled, {canceledCount} item(s) not done");
 
         return parts.Count == 0 ? string.Empty : string.Join(" | ", parts);
     }
@@ -1989,8 +1992,21 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             .Where(static result => result.Status == FileTransferStatus.Failed)
             .ToArray();
 
+        // A cancelled folder copy leaves part of the folder behind: that must be said.
+        var incomplete = transferResults.FirstOrDefault(static result =>
+            result.Status == FileTransferStatus.Canceled && !string.IsNullOrWhiteSpace(result.ErrorMessage));
         if (failedItems.Length == 0)
+        {
+            if (incomplete != null)
+            {
+                _dialogService.ShowMessage(
+                    $"{Path.GetFileName(incomplete.SourcePath.TrimEnd('\\'))}: {incomplete.ErrorMessage}",
+                    errorTitle,
+                    System.Windows.MessageBoxImage.Warning);
+            }
+
             return;
+        }
 
         var skippedCount = transferResults.Count(static result => result.Status == FileTransferStatus.Skipped);
         var message = $"Completed with {failedItems.Length} failure(s) and {skippedCount} skipped item(s).";
@@ -2000,6 +2016,8 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             ? Path.GetFileName(firstFailure.SourcePath)
             : $"{Path.GetFileName(firstFailure.SourcePath)}: {firstFailure.ErrorMessage}";
         message = $"{message}\n\nFirst failure: {details}";
+        if (incomplete != null)
+            message = $"{message}\n\n{Path.GetFileName(incomplete.SourcePath.TrimEnd('\\'))}: {incomplete.ErrorMessage}";
 
         _dialogService.ShowMessage(message, errorTitle, System.Windows.MessageBoxImage.Warning);
     }

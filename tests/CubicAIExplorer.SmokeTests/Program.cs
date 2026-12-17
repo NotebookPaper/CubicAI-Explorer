@@ -37,6 +37,7 @@ internal static class Program
             Run("drop effect: Explorer's rules, never outside what the source allows", failures, TestDropEffectChoice);
             Run("folder copy that fails part-way is reported, not thrown", failures, () => TestFolderCopyFailureIsReported(tempRoot));
             Run("folder copy / move into itself is refused", failures, () => TestFolderTransferIntoItselfIsRefused(tempRoot));
+            Run("folder copy: progress per file, Cancel stops between two files and says what is left", failures, () => TestFolderCopyProgressAndCancel(tempRoot));
             Run("new folder shows in the list and can be selected", failures, () => TestNewFolderListedAndSelectable(tempRoot));
             Run("folder tree: a folder created / renamed / deleted in the file list shows in the tree", failures, () => TestFolderTreeFollowsFileListOperations(tempRoot));
             Run("folder tree: a move updates both folders' nodes, undo puts them back", failures, () => TestFolderTreeFollowsMoveAndUndo(tempRoot));
@@ -540,6 +541,76 @@ internal static class Program
             Assert(effect != DragDropEffects.None || (offer & (DragDropEffects.Copy | DragDropEffects.Move)) == 0,
                 $"Offer {offer}, keys {key}, target {target}: a drop the source allows was refused.");
         }
+    }
+
+    // One big folder is one top-level item: progress has to count its files, and Cancel
+    // has to stop inside it. The context cancels on the first progress report, which
+    // comes after the first copied file.
+    private static void TestFolderCopyProgressAndCancel(string root)
+    {
+        var fs = new FileSystemService();
+        var sourceDir = CreateCleanSubdir(root, "cancel_src");
+        var big = Directory.CreateDirectory(Path.Combine(sourceDir, "Big")).FullName;
+        Directory.CreateDirectory(Path.Combine(big, "sub"));
+        for (var i = 0; i < 5; i++)
+            File.WriteAllText(Path.Combine(big, $"f{i}.txt"), "x");
+        for (var i = 0; i < 3; i++)
+            File.WriteAllText(Path.Combine(big, "sub", $"g{i}.txt"), "x");
+        var single = Path.Combine(sourceDir, "single.txt");
+        File.WriteAllText(single, "x");
+
+        // Whole copy: the last report is "all 9 files", and 9 files do not make 9 UI updates.
+        var fullTarget = CreateCleanSubdir(root, "cancel_full");
+        var full = new ProbeOperationContext();
+        var fullResults = fs.CopyFiles([big, single], fullTarget, operationContext: full);
+        Assert(fullResults.Count == 2 && fullResults.All(static r => r.Status == FileTransferStatus.Success), "The full copy should succeed.");
+        Assert(full.Reports.Count > 0 && full.Reports[^1] is (9, 9, _),
+            $"Progress should end at 9 of 9 files, got {(full.Reports.Count > 0 ? full.Reports[^1].ToString() : "nothing")}.");
+        Assert(full.Reports.Count < 9, $"Progress reports should be throttled, got {full.Reports.Count} for 9 files.");
+
+        // Cancel inside the folder.
+        var target = CreateCleanSubdir(root, "cancel_dst");
+        var cancelling = new ProbeOperationContext { CancelOnFirstReport = true };
+        var results = fs.CopyFiles([big, single], target, operationContext: cancelling);
+        Assert(results.Count == 2, "A cancelled copy should still return one result per item.");
+        Assert(results[0].Status == FileTransferStatus.Canceled && results[1].Status == FileTransferStatus.Canceled,
+            $"Both items should be reported as canceled, got {results[0].Status} / {results[1].Status}.");
+        var copied = Directory.GetFiles(target, "*", SearchOption.AllDirectories);
+        Assert(copied.Length == 1, $"The copy should have stopped after the first file, found {copied.Length}.");
+        Assert(new FileInfo(copied[0]).Length == 1, "The file that was copied should be whole.");
+        Assert(results[0].ErrorMessage is { } message && message.Contains("1 file") && message.Contains("incomplete"),
+            $"The folder's result should say it is incomplete and how far it got: '{results[0].ErrorMessage}'.");
+        Assert(!File.Exists(Path.Combine(target, "single.txt")), "Nothing after the cancel should have been copied.");
+
+        // Cancel between two top-level items keeps the finished one as a success (so undo knows it).
+        var betweenTarget = CreateCleanSubdir(root, "cancel_between");
+        var between = fs.CopyFiles([single, big], betweenTarget, operationContext: new ProbeOperationContext { CancelOnFirstReport = true });
+        Assert(between[0].Status == FileTransferStatus.Success && between[1].Status == FileTransferStatus.Canceled,
+            "The item finished before Cancel should stay a success, the next one canceled.");
+        Assert(!Directory.Exists(Path.Combine(betweenTarget, "Big")), "A folder not started before Cancel should not exist.");
+
+        // Replace: a cancelled replacement leaves the existing folder alone and no temp folder behind.
+        var replaceTarget = CreateCleanSubdir(root, "cancel_replace");
+        Directory.CreateDirectory(Path.Combine(replaceTarget, "Big"));
+        File.WriteAllText(Path.Combine(replaceTarget, "Big", "old.txt"), "old");
+        var replaced = fs.CopyFiles([big], replaceTarget, FileTransferCollisionResolution.Replace,
+            new ProbeOperationContext { CancelOnFirstReport = true });
+        Assert(replaced[0].Status == FileTransferStatus.Canceled, "A cancelled replace should be reported as canceled.");
+        Assert(File.Exists(Path.Combine(replaceTarget, "Big", "old.txt")) && Directory.GetDirectories(replaceTarget).Length == 1,
+            "A cancelled replace should leave the existing folder and nothing else.");
+
+        // Through the view model: the summary says it, the incomplete folder is named in a message.
+        var dialogs = new RecordingDialogService();
+        var queue = new CancelOnFirstReportQueue();
+        var vm = new FileListViewModel(fs, new FakeClipboardService(), queue, dialogs);
+        var vmTarget = CreateCleanSubdir(root, "cancel_vm");
+        vm.LoadDirectory(vmTarget);
+        vm.ImportDroppedFilesAsync([big], vmTarget, moveFiles: false).GetAwaiter().GetResult();
+        Assert(vm.TransferSummary.Contains("Canceled", StringComparison.OrdinalIgnoreCase),
+            $"The status line should say the copy was canceled: '{vm.TransferSummary}'.");
+        Assert(dialogs.Messages.LastOrDefault()?.Contains("incomplete", StringComparison.OrdinalIgnoreCase) == true,
+            $"The incomplete folder should be reported: '{dialogs.Messages.LastOrDefault()}'.");
+        Assert(!vm.CanUndo, "A copy that only left an incomplete folder should not be offered as Undo Copy.");
     }
 
     // What a network copy does when a file is in use or access is denied half-way through a
@@ -6093,6 +6164,46 @@ internal static class Program
             Paths = [];
             IsCut = false;
         }
+    }
+
+    private sealed class ProbeOperationContext : IFileOperationContext
+    {
+        private readonly CancellationTokenSource _cts = new();
+
+        public bool CancelOnFirstReport { get; init; }
+        public List<(int Completed, int Total, string? Detail)> Reports { get; } = [];
+        public CancellationToken CancellationToken => _cts.Token;
+
+        public void ReportProgress(int completedSteps, int totalSteps, string? detailText = null)
+        {
+            Reports.Add((completedSteps, totalSteps, detailText));
+            if (CancelOnFirstReport)
+                _cts.Cancel();
+        }
+    }
+
+    // Runs each operation at once on the calling thread, with a context that cancels on its first progress report.
+    private sealed class CancelOnFirstReportQueue : IFileOperationQueueService
+    {
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged { add { } remove { } }
+        public bool IsBusy => false;
+        public bool CanCancel => false;
+        public int PendingCount => 0;
+        public bool HasRecentActivity => false;
+        public string CurrentOperationText => string.Empty;
+        public int CurrentOperationCompletedSteps => 0;
+        public int CurrentOperationTotalSteps => 0;
+        public double CurrentOperationProgressFraction => 0;
+        public string CurrentOperationProgressText => string.Empty;
+        public string CurrentOperationDetailText => string.Empty;
+        public string StatusText => string.Empty;
+        public string LastCompletedOperationText => string.Empty;
+        public string LastCompletedStatusText => string.Empty;
+        public System.Collections.ObjectModel.ReadOnlyObservableCollection<FileOperationQueueHistoryEntry> RecentOperations { get; } = new([]);
+        public Task<T> EnqueueAsync<T>(string description, Func<T> operation) => Task.FromResult(operation());
+        public Task<T> EnqueueAsync<T>(string description, Func<IFileOperationContext, T> operation)
+            => Task.FromResult(operation(new ProbeOperationContext { CancelOnFirstReport = true }));
+        public void CancelCurrent() { }
     }
 
     private sealed class RecordingFileSystemService : IFileSystemService

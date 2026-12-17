@@ -2130,6 +2130,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
             parts.Add($"Skipped {skippedCount}");
         if (failedCount > 0)
             parts.Add($"Failed {failedCount}");
+        var canceledCount = transferResults.Count(static result => result.Status == FileTransferStatus.Canceled);
+        if (canceledCount > 0)
+            parts.Add($"Canceled, {canceledCount} item(s) not done");
 
         return parts.Count == 0
             ? $"Drop Stack {(moveItems ? "move" : "copy")} completed with no changes."
