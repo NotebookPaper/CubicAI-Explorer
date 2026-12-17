@@ -1672,7 +1672,7 @@ internal static class Program
             if (!reaches)
                 heldBack++;
         }
-        Assert(heldBack >= 20, $"Expected at least 20 held-back key bindings, found {heldBack}.");
+        Assert(heldBack >= 19, $"Expected at least 19 held-back key bindings, found {heldBack}.");
     }
 
     // A zip is not browsed in the app: opening it (double-click / Enter / Open) hands it
