@@ -1893,6 +1893,29 @@ public partial class FileListViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// The second half of a drop of virtual files (zip folder items, attachments): their
+    /// content has been written to a temp folder, and from there it is moved to the drop
+    /// target like any other dropped files - through the queue, with the same handling of
+    /// name conflicts. Undo moves them back to the temp folder, which is therefore kept.
+    /// </summary>
+    public async Task ImportStagedDropAsync(IReadOnlyList<string> stagedPaths, string destinationPath, IReadOnlyList<string> readErrors)
+    {
+        if (stagedPaths.Count > 0)
+            await ImportDroppedFilesAsync(stagedPaths, destinationPath, moveFiles: true);
+
+        if (readErrors.Count > 0)
+        {
+            var shown = string.Join("\n", readErrors.Take(5));
+            if (readErrors.Count > 5)
+                shown += $"\n... and {readErrors.Count - 5} more";
+            _dialogService.ShowMessage(
+                $"{readErrors.Count} dropped item(s) could not be read from the program they were dragged from.\n\n{shown}",
+                "Drop Error",
+                System.Windows.MessageBoxImage.Warning);
+        }
+    }
+
     public IReadOnlyList<string> GetSelectedPathsForTransfer() => GetSelectedPaths();
 
     private async Task<IReadOnlyList<FileTransferResult>> TransferFilesAsync(

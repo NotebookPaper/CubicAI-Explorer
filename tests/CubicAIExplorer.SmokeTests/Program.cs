@@ -36,6 +36,8 @@ internal static class Program
             Run("drop import copy + move", failures, () => TestDropImport(tempRoot));
             Run("drop effect: Explorer's rules, never outside what the source allows", failures, TestDropEffectChoice);
             Run("drop effect: the folder tree uses the same rules (other drive / share copies)", failures, TestFolderTreeDropEffect);
+            Run("virtual file drop: descriptor parsing, unsafe names refused, staging, import with conflict handling", failures, () => TestVirtualFileDrop(tempRoot));
+            Run("drag session: the dragged list is read once per drag, a refusal logged once", failures, TestDragSessionTracker);
             Run("folder copy that fails part-way is reported, not thrown", failures, () => TestFolderCopyFailureIsReported(tempRoot));
             Run("folder copy / move into itself is refused", failures, () => TestFolderTransferIntoItselfIsRefused(tempRoot));
             Run("folder copy: progress per file, Cancel stops between two files and says what is left", failures, () => TestFolderCopyProgressAndCancel(tempRoot));
@@ -616,6 +618,174 @@ internal static class Program
         Assert(dialogs.Messages.LastOrDefault()?.Contains("incomplete", StringComparison.OrdinalIgnoreCase) == true,
             $"The incomplete folder should be reported: '{dialogs.Messages.LastOrDefault()}'.");
         Assert(!vm.CanUndo, "A copy that only left an incomplete folder should not be offered as Undo Copy.");
+    }
+
+    // A FILEGROUPDESCRIPTOR as another program would put it into a drag.
+    private static byte[] BuildFileGroupDescriptor(bool unicode, params (string Name, uint Flags, uint Attributes, long Size, long FileTime)[] items)
+    {
+        var entrySize = 72 + (unicode ? 520 : 260);
+        var data = new byte[4 + items.Length * entrySize];
+        BitConverter.GetBytes((uint)items.Length).CopyTo(data, 0);
+        for (var i = 0; i < items.Length; i++)
+        {
+            var offset = 4 + i * entrySize;
+            var item = items[i];
+            BitConverter.GetBytes(item.Flags).CopyTo(data, offset);
+            BitConverter.GetBytes(item.Attributes).CopyTo(data, offset + 36);
+            BitConverter.GetBytes(item.FileTime).CopyTo(data, offset + 56);
+            BitConverter.GetBytes((uint)(item.Size >> 32)).CopyTo(data, offset + 64);
+            BitConverter.GetBytes((uint)(item.Size & 0xFFFFFFFF)).CopyTo(data, offset + 68);
+            var name = unicode ? Encoding.Unicode.GetBytes(item.Name) : Encoding.ASCII.GetBytes(item.Name);
+            Array.Copy(name, 0, data, offset + 72, name.Length);
+            // Whatever follows the terminator is not part of the name.
+            if (unicode && name.Length + 4 < 520)
+                data[offset + 72 + name.Length + 2] = (byte)'Z';
+        }
+
+        return data;
+    }
+
+    // Files dragged out of a zip folder window, Outlook attachments, browser downloads: no
+    // real file, a list of names plus contents. The names come from the other program.
+    private static void TestVirtualFileDrop(string root)
+    {
+        const uint hasAttributes = 0x4, hasWriteTime = 0x20, hasSize = 0x40, directory = 0x10;
+        var written = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+        var data = BuildFileGroupDescriptor(unicode: true,
+            ("a.txt", hasSize | hasWriteTime, 0, 5, written.ToFileTimeUtc()),
+            ("sub", hasAttributes, directory, 0, 0),
+            (@"sub\b.txt", hasSize, 0, 0x1_0000_0002L, 0),
+            (@"..\evil.txt", 0, 0, 0, 0),
+            (@"C:\abs.txt", 0, 0, 0, 0),
+            (@"\\server\share\x.txt", 0, 0, 0, 0),
+            ("a.txt", 0, 0, 0, 0),
+            ("sub/../up.txt", 0, 0, 0, 0),
+            (@"ok dir\file.name.txt ", 0, 0, 0, 0),
+            ("stream.txt:ads", 0, 0, 0, 0),
+            ("", 0, 0, 0, 0));
+
+        var entries = VirtualFileDrop.ParseFileGroupDescriptor(data, unicode: true);
+        Assert(entries.Count == 4,
+            $"Four of the eleven names are usable, got: {string.Join(" | ", entries.Select(static x => $"{x.Index}:{x.RelativePath}"))}");
+        Assert(entries[0] is { Index: 0, RelativePath: "a.txt", IsDirectory: false, Size: 5 } && entries[0].LastWriteTimeUtc == written,
+            "The first entry should carry its name, size and time.");
+        Assert(entries[1] is { Index: 1, RelativePath: "sub", IsDirectory: true, Size: null }, "A folder entry should be recognised by its attributes.");
+        Assert(entries[2] is { Index: 2, RelativePath: @"sub\b.txt", Size: 0x1_0000_0002L }, "A path inside a sub-folder and a size over 4 GB should be read.");
+        Assert(entries[3] is { Index: 8, RelativePath: @"ok dir\file.name.txt" },
+            "An entry after refused ones should keep its own index (its content is asked for by it).");
+        Assert(VirtualFileDrop.GetTopLevelNames(entries).SequenceEqual(["a.txt", "sub", "ok dir"]), "The top-level names are what lands in the target folder.");
+
+        var ansi = VirtualFileDrop.ParseFileGroupDescriptor(
+            BuildFileGroupDescriptor(unicode: false, ("mail.pdf", hasSize, 0, 9, 0), (@"x\y.txt", 0, 0, 0, 0)), unicode: false);
+        Assert(ansi.Count == 2 && ansi[0] is { RelativePath: "mail.pdf", Size: 9 } && ansi[1].RelativePath == @"x\y.txt",
+            "The ANSI descriptor (older programs) should be read too.");
+
+        Assert(VirtualFileDrop.ParseFileGroupDescriptor(null, true).Count == 0 && VirtualFileDrop.ParseFileGroupDescriptor(new byte[3], true).Count == 0,
+            "Missing or too-short data should give no entries.");
+        Assert(VirtualFileDrop.ParseFileGroupDescriptor(data.Take(4 + 592 + 100).ToArray(), true).Count == 1,
+            "A cut-off descriptor should give only the entries that are whole.");
+        var hugeCount = new byte[8];
+        BitConverter.GetBytes(uint.MaxValue).CopyTo(hugeCount, 0);
+        Assert(VirtualFileDrop.ParseFileGroupDescriptor(hugeCount, true).Count == 0, "An absurd entry count should not be believed.");
+
+        foreach (var bad in new[] { "..", @"..\x", @"a\..\b", "/etc/passwd", @"\x", "C:x", @"a\\b", "bell\u0007", " ", "a|b", @"x\ \y" })
+            Assert(VirtualFileDrop.SanitizeRelativePath(bad) == null, $"The name '{bad}' must be refused.");
+        Assert(VirtualFileDrop.SanitizeRelativePath(@"dir/sub\f.txt") == @"dir\sub\f.txt"
+            && VirtualFileDrop.SanitizeRelativePath(@".\f.txt") == "f.txt"
+            && VirtualFileDrop.SanitizeRelativePath(@"folder\") == "folder",
+            "Ordinary relative names should be accepted and normalised.");
+
+        // Staging: contents are written below one temp folder, folders are created, and a
+        // file whose content breaks off is not left behind.
+        var staging = VirtualFileDrop.CreateStagingFolder();
+        try
+        {
+            var stagedA = VirtualFileDrop.StageFile(staging, entries[0], static stream => stream.Write("hello"u8));
+            VirtualFileDrop.StageFile(staging, entries[1], static _ => throw new InvalidOperationException("A folder has no content to ask for."));
+            var stagedB = VirtualFileDrop.StageFile(staging, entries[2], static stream => stream.WriteByte(1));
+            Assert(File.ReadAllText(stagedA) == "hello" && File.GetLastWriteTimeUtc(stagedA) == written, "The staged file should have its content and time.");
+            Assert(string.Equals(stagedB, Path.Combine(staging, "sub", "b.txt"), StringComparison.OrdinalIgnoreCase) && File.Exists(stagedB),
+                "A file inside a sub-folder should be staged inside that sub-folder.");
+
+            var broke = false;
+            try
+            {
+                VirtualFileDrop.StageFile(staging, entries[3], static stream =>
+                {
+                    stream.WriteByte(1);
+                    throw new IOException("the source went away");
+                });
+            }
+            catch (IOException)
+            {
+                broke = true;
+            }
+
+            Assert(broke && !File.Exists(Path.Combine(staging, "ok dir", "file.name.txt")), "A half-written staged file should be removed and the error passed on.");
+
+            var escaped = false;
+            try { VirtualFileDrop.GetStagedPath(staging, new VirtualFileDescriptor(0, @"..\out.txt", false, null, null)); }
+            catch (InvalidOperationException) { escaped = true; }
+            Assert(escaped, "A staged path must never leave the staging folder, whatever the descriptor says.");
+
+            // From the staging folder to the drop target: the normal drop path, so a name that
+            // exists gets " (2)" instead of being overwritten, and the drop can be undone.
+            var target = CreateCleanSubdir(root, "virtual_drop_target");
+            File.WriteAllText(Path.Combine(target, "a.txt"), "already here");
+            var dialogs = new RecordingDialogService();
+            var vm = new FileListViewModel(new FileSystemService(), new FakeClipboardService(), dialogService: dialogs);
+            vm.LoadDirectory(target);
+            vm.ImportStagedDropAsync([stagedA, Path.Combine(staging, "sub")], target, ["broken.bin: the source went away"]).GetAwaiter().GetResult();
+            Assert(File.ReadAllText(Path.Combine(target, "a.txt")) == "already here", "An existing file must not be overwritten by a drop.");
+            Assert(File.Exists(Path.Combine(target, "a (2).txt")) && File.ReadAllText(Path.Combine(target, "a (2).txt")) == "hello",
+                "The dropped file should be kept beside the existing one.");
+            Assert(File.Exists(Path.Combine(target, "sub", "b.txt")), "The dropped folder should arrive with its file.");
+            Assert(vm.CanUndo, "A virtual drop should be undoable.");
+            Assert(dialogs.Messages.Any(static m => m.Contains("broken.bin", StringComparison.Ordinal)), "Items that could not be read should be named.");
+        }
+        finally
+        {
+            TryDelete(staging);
+        }
+
+        const DragDropEffects explorer = DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link;
+        Assert(DropEffectChooser.ChooseForVirtualFiles(explorer, @"C:\to") == DragDropEffects.Copy, "Virtual files should be copied when the source allows it.");
+        Assert(DropEffectChooser.ChooseForVirtualFiles(DragDropEffects.Move, @"C:\to") == DragDropEffects.Move, "A source that only allows Move should get Move.");
+        Assert(DropEffectChooser.ChooseForVirtualFiles(DragDropEffects.Link, @"C:\to") == DragDropEffects.None, "A source that only allows Link should be refused.");
+        Assert(DropEffectChooser.ChooseForVirtualFiles(explorer, null) == DragDropEffects.None, "Without a target folder there is nothing to drop on.");
+    }
+
+    // dnd_zip_verified.md: the cache went by the data object's identity; with a new wrapper
+    // per DragOver that re-read the drag on every mouse move and wrote a log line each time.
+    private static void TestDragSessionTracker()
+    {
+        var tracker = new DragSessionTracker();
+        var reads = 0;
+        DragSessionInfo Read()
+        {
+            reads++;
+            return new DragSessionInfo { FirstPath = $"read {reads}" };
+        }
+
+        var first = new object();
+        var session = tracker.Get(first, 1000, Read);
+        tracker.Get(new object(), 1010, Read);
+        tracker.Get(new object(), 1500, Read);
+        Assert(reads == 1 && ReferenceEquals(session, tracker.Get(new object(), 2400, Read)),
+            $"Events in close succession are one drag even with a new data object each time; read {reads} times.");
+
+        session.RefusalLogged = true;
+        Assert(tracker.Get(new object(), 2500, Read).RefusalLogged, "The 'already logged' mark should last for the whole drag.");
+
+        tracker.Get(first, 60000, Read);
+        Assert(reads == 1, "The same data object is the same drag however long it rests.");
+
+        tracker.Get(new object(), 120000, Read);
+        Assert(reads == 2, "A different data object after a pause is a new drag.");
+
+        tracker.End();
+        var next = tracker.Get(new object(), 120001, Read);
+        Assert(reads == 3 && !next.RefusalLogged, "After a drop the next event starts a new drag at once.");
     }
 
     // A drop on a folder-tree node used to move whatever was dropped, also onto another

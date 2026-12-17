@@ -1964,6 +1964,7 @@ public partial class MainWindow : Window
         {
             var data = new DataObject(DataFormats.FileDrop, new[] { node.FullPath });
             DragDrop.DoDragDrop(FolderTree, data, DragDropEffects.Copy | DragDropEffects.Link);
+            _dragSession.End();
         }
     }
 
@@ -3601,53 +3602,60 @@ public partial class MainWindow : Window
 
     // What dropping the dragged files on a folder would do - the same answer for the
     // file lists, the folder tree and the tabs, and for drags from Explorer and from
-    // this window alike. Only real files and folders count (CF_HDROP); a drag that
-    // carries nothing else (an Outlook attachment, a web link) is refused.
-    private DragDropEffects ChooseFileDropEffect(DragEventArgs e, string? destination)
+    // this window alike. Real files and folders (CF_HDROP) follow Explorer's rules; a drag
+    // that only carries file contents (zip folder item, Outlook attachment, browser
+    // download) is copied; anything else (a web link, text) is refused.
+    private DragDropEffects ChooseFileDropEffect(DragEventArgs e, string? destination, DragSessionInfo? session = null)
     {
-        var effect = DropEffectChooser.Choose(e.AllowedEffects, e.KeyStates, GetFirstDraggedPath(e), destination);
+        session ??= GetDragSession(e);
+        var effect = session.HasVirtualFiles
+            ? DropEffectChooser.ChooseForVirtualFiles(e.AllowedEffects, destination)
+            : DropEffectChooser.Choose(e.AllowedEffects, e.KeyStates, session.FirstPath, destination);
         if (effect == DragDropEffects.None)
-            LogRefusedDrag(e, destination);
+            LogRefusedDrag(e, destination, session);
         return effect;
     }
 
     // A drag from another program that this window refuses leaves one entry in
-    // %LOCALAPPDATA%\CubicAIExplorer\dragdrop.log (once per drag, not per mouse move),
-    // so "I cannot drop here" can be diagnosed. No entry at all means Windows never
-    // offered the drag to this window - e.g. it runs as administrator and Explorer does not.
-    private WeakReference<IDataObject>? _loggedRefusedDrag;
-
-    private void LogRefusedDrag(DragEventArgs e, string? destination)
+    // %LOCALAPPDATA%\CubicAIExplorer\dragdrop.log - once per drag, not per mouse move and
+    // not per folder it passes over - so "I cannot drop here" can be diagnosed. No entry at
+    // all means Windows never offered the drag to this window - e.g. it runs as
+    // administrator and Explorer does not.
+    private void LogRefusedDrag(DragEventArgs e, string? destination, DragSessionInfo session)
     {
+        if (session.RefusalLogged)
+            return;
+
+        session.RefusalLogged = true;
         if (e.Data.GetDataPresent(InternalDragFormat))
             return;
-        if (_loggedRefusedDrag != null && _loggedRefusedDrag.TryGetTarget(out var logged) && ReferenceEquals(logged, e.Data))
-            return;
 
-        _loggedRefusedDrag = new WeakReference<IDataObject>(e.Data);
         string formats;
         try { formats = string.Join(", ", e.Data.GetFormats(false)); }
         catch (COMException ex) { formats = ex.Message; }
 
         CrashLog.Write(
-            $"Drag refused: offered {e.AllowedEffects}, keys {e.KeyStates}, first file '{_dragFirstPath}', " +
+            $"Drag refused: offered {e.AllowedEffects}, keys {e.KeyStates}, first file '{session.FirstPath}', " +
             $"target '{destination}', formats {formats}",
             null,
             Path.Combine(Path.GetDirectoryName(CrashLog.DefaultPath)!, "dragdrop.log"));
     }
 
-    // DragOver runs on every mouse move; the dragged list is read once per drag, not each time.
-    private WeakReference<IDataObject>? _dragData;
-    private string? _dragFirstPath;
+    // DragOver runs on every mouse move; what the drag carries is read once per drag
+    // (DragSessionTracker says what "one drag" is), not each time.
+    private readonly DragSessionTracker _dragSession = new();
 
-    private string? GetFirstDraggedPath(DragEventArgs e)
+    private DragSessionInfo GetDragSession(DragEventArgs e)
+        => _dragSession.Get(e.Data, Environment.TickCount64, () => ReadDragSession(e));
+
+    private DragSessionInfo ReadDragSession(DragEventArgs e)
     {
-        if (_dragData != null && _dragData.TryGetTarget(out var known) && ReferenceEquals(known, e.Data))
-            return _dragFirstPath;
-
-        _dragData = new WeakReference<IDataObject>(e.Data);
-        _dragFirstPath = GetDroppedPaths(e).FirstOrDefault();
-        return _dragFirstPath;
+        var firstPath = GetDroppedPaths(e).FirstOrDefault();
+        return new DragSessionInfo
+        {
+            FirstPath = firstPath,
+            HasVirtualFiles = firstPath == null && VirtualFileDropReader.HasVirtualFiles(e.Data)
+        };
     }
 
     // Starts the copy / move of a drop and returns at once. The drop handler has to give
@@ -3656,16 +3664,29 @@ public partial class MainWindow : Window
     // left alone it stays at everything the source offered, Move included.
     private void StartFileDrop(DragEventArgs e, FileListViewModel fileList, string? destination)
     {
-        var effect = ChooseFileDropEffect(e, destination);
+        // The drop itself reads the drag afresh: what is copied must not come from a cache.
+        var hover = GetDragSession(e);
         var droppedPaths = GetDroppedPaths(e).ToArray();
+        var session = new DragSessionInfo
+        {
+            FirstPath = droppedPaths.FirstOrDefault(),
+            HasVirtualFiles = droppedPaths.Length == 0 && VirtualFileDropReader.HasVirtualFiles(e.Data),
+            RefusalLogged = hover.RefusalLogged
+        };
+        var effect = ChooseFileDropEffect(e, destination, session);
         e.Handled = true;
         _dropLandedInThisWindow = true;
-        _dragData = null;
-        _dragFirstPath = null;
+        _dragSession.End();
 
-        if (effect == DragDropEffects.None || droppedPaths.Length == 0 || destination == null)
+        if (effect == DragDropEffects.None || destination == null || (droppedPaths.Length == 0 && !session.HasVirtualFiles))
         {
             e.Effects = DragDropEffects.None;
+            return;
+        }
+
+        if (session.HasVirtualFiles)
+        {
+            StartVirtualFileDrop(e, fileList, destination, effect);
             return;
         }
 
@@ -3676,6 +3697,40 @@ public partial class MainWindow : Window
 
         Dispatcher.BeginInvoke(new Action(async () =>
             await fileList.ImportDroppedFilesAsync(droppedPaths, destination, moveFiles)));
+    }
+
+    // Files that exist only inside the drag (an item of a zip folder shown in Explorer, an
+    // Outlook attachment, a file from a browser). Their content can only be asked for here,
+    // on this thread, while the drop is being answered - the data object belongs to the
+    // other program. So it is first written to a temp folder (the window waits for that;
+    // the other program is the one doing the work), and from there the files go to the
+    // drop target through the operation queue like any other drop: progress, Cancel, name
+    // conflicts, undo, refresh.
+    private void StartVirtualFileDrop(DragEventArgs e, FileListViewModel fileList, string destination, DragDropEffects effect)
+    {
+        VirtualFileDropResult staged;
+        var previousCursor = Mouse.OverrideCursor;
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            staged = VirtualFileDropReader.Stage(e.Data);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("Reading dropped virtual files failed", ex);
+            e.Effects = DragDropEffects.None;
+            return;
+        }
+        finally
+        {
+            Mouse.OverrideCursor = previousCursor;
+        }
+
+        // Copy, or Move when that is all the source allows (it then removes its own item).
+        e.Effects = staged.TopLevelPaths.Count > 0 ? effect : DragDropEffects.None;
+
+        Dispatcher.BeginInvoke(new Action(async () =>
+            await fileList.ImportStagedDropAsync(staged.TopLevelPaths, destination, staged.Errors)));
     }
 
     private string? ResolveDropDestination(DependencyObject? source)
@@ -3901,6 +3956,7 @@ public partial class MainWindow : Window
         // Link is offered too: Explorer makes shortcuts on Alt (or Ctrl+Shift).
         _dropLandedInThisWindow = false;
         var result = DragDrop.DoDragDrop(listView, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        _dragSession.End();
         if (!_dropLandedInThisWindow)
             RefreshAfterDragOut(paths, result);
     }

@@ -54,6 +54,20 @@ public static class DropEffectChooser
         return wantMove ? DragDropEffects.Move : DragDropEffects.Copy;
     }
 
+    /// <summary>
+    /// A drag without real files (see <see cref="VirtualFileDrop"/>): there is no source
+    /// volume to compare, the content is written out fresh - a copy. Move only when that is
+    /// all the source allows; it then removes its own item.
+    /// </summary>
+    public static DragDropEffects ChooseForVirtualFiles(DragDropEffects allowedEffects, string? destinationPath)
+    {
+        if (string.IsNullOrWhiteSpace(destinationPath))
+            return DragDropEffects.None;
+        if (allowedEffects.HasFlag(DragDropEffects.Copy))
+            return DragDropEffects.Copy;
+        return allowedEffects.HasFlag(DragDropEffects.Move) ? DragDropEffects.Move : DragDropEffects.None;
+    }
+
     public static bool IsSameVolume(string sourcePath, string destinationPath)
     {
         var sourceRoot = GetRoot(sourcePath);
