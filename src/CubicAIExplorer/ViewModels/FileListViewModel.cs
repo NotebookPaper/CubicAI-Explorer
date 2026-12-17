@@ -176,6 +176,12 @@ public partial class FileListViewModel : ObservableObject, IDisposable
     /// <summary>A file operation changed folders other than the one shown here.</summary>
     public event EventHandler<IReadOnlyList<string>>? OtherFoldersChanged;
 
+    /// <summary>
+    /// A file operation of this list changed these folders - the one shown here included.
+    /// For the window: other tabs and the other pane showing one of them have to re-list.
+    /// </summary>
+    public event EventHandler<IReadOnlyList<string>>? FoldersChanged;
+
     public FileListViewModel(
         IFileSystemService fileSystemService,
         IClipboardService clipboardService,
@@ -273,7 +279,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                 _ => _fileSystemService.DeleteFiles([createdPath], permanentDelete: true),
                 "Redo New File",
                 _ => _fileSystemService.CreateFile(parentPath, createdFileName));
-            Refresh();
+            RefreshAfterOperation();
         }
         catch (Exception ex)
         {
@@ -300,7 +306,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                 _ => _fileSystemService.DeleteFiles([createdPath], permanentDelete: true),
                 "Redo New File",
                 _ => _fileSystemService.CreateFileFromTemplate(parentPath, templatePath, createdFileName));
-            Refresh();
+            RefreshAfterOperation();
         }
         catch (Exception ex)
         {
@@ -321,7 +327,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                 _ => _fileSystemService.DeleteFiles([linkPath], permanentDelete: true),
                 "Redo Create Link",
                 _ => _fileSystemService.CreateSymbolicLink(linkPath, targetPath));
-            Refresh();
+            RefreshAfterOperation();
         }
         catch (Exception ex)
         {
@@ -352,7 +358,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                 _ => _fileSystemService.DeleteFiles([createdPath], permanentDelete: true),
                 "Redo New File",
                 _ => _fileSystemService.CreateFile(parentPath, fileName));
-            Refresh();
+            RefreshAfterOperation();
         }
         catch (Exception ex)
         {
@@ -378,7 +384,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                 _ => _fileSystemService.DeleteFiles([linkPath], permanentDelete: true),
                 "Redo Create Link",
                 _ => _fileSystemService.CreateSymbolicLink(linkPath, item.FullPath));
-            Refresh();
+            RefreshAfterOperation();
         }
         catch (Exception ex)
         {
@@ -505,6 +511,24 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             .ToArray();
         if (others.Length > 0)
             OtherFoldersChanged?.Invoke(this, others);
+    }
+
+    // The end of every file operation of this list: re-list the folder shown here, let the
+    // folder tree refresh the other folders touched, and tell the window about all of them.
+    private void RefreshAfterOperation(IEnumerable<string?>? otherFolders = null)
+    {
+        var others = otherFolders?.ToArray() ?? [];
+        Refresh();
+        RaiseOtherFoldersChanged(others);
+
+        var changed = others
+            .Append(CurrentPath)
+            .Where(static folder => !string.IsNullOrWhiteSpace(folder))
+            .Select(static folder => folder!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (changed.Length > 0)
+            FoldersChanged?.Invoke(this, changed);
     }
 
     private string? _folderJustLeft;
@@ -681,7 +705,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                 "Redo New Folder",
                 _ => _fileSystemService.CreateFolder(parentPath, folderName),
                 [parentPath]);
-            Refresh();
+            RefreshAfterOperation();
         }
         catch (Exception ex)
         {
@@ -886,8 +910,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             UpdateHistoryState();
         }
 
-        Refresh();
-        RaiseOtherFoldersChanged(operation.Folders ?? []);
+        RefreshAfterOperation(operation.Folders ?? []);
     }
 
     [RelayCommand]
@@ -1798,7 +1821,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                 [Path.GetDirectoryName(previousPath)],
                 afterUndo: () => UpdateManualSortName(nextName, previousName),
                 afterRedo: () => UpdateManualSortName(previousName, nextName));
-            Refresh();
+            RefreshAfterOperation([Path.GetDirectoryName(previousPath)]);
         }
         catch (Exception ex)
         {
@@ -1834,7 +1857,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                 _ => _batchRenameService.ApplyRenamePlan(_fileSystemService, undoPlan),
                 "Redo Batch Rename",
                 _ => _batchRenameService.ApplyRenamePlan(_fileSystemService, plan));
-            Refresh();
+            RefreshAfterOperation();
         }
         catch (Exception ex)
         {
@@ -1901,8 +1924,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
             SetTransferSummary(BuildTransferSummary(moveFiles ? "Moved" : "Copied", transferResults));
             ShowTransferIssues(transferResults, errorTitle);
-            Refresh();
-            RaiseOtherFoldersChanged(GetTransferFolders(distinctPaths, destinationPath, moveFiles));
+            RefreshAfterOperation(GetTransferFolders(distinctPaths, destinationPath, moveFiles));
             return transferResults.Any(static result => result.Status == FileTransferStatus.Success)
                 ? transferResults
                 : [];
@@ -1910,8 +1932,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException)
         {
             SetTransferSummary($"{(moveFiles ? "Move" : "Copy")} canceled");
-            Refresh();
-            RaiseOtherFoldersChanged(GetTransferFolders(distinctPaths, destinationPath, moveFiles));
+            RefreshAfterOperation(GetTransferFolders(distinctPaths, destinationPath, moveFiles));
             return [];
         }
         catch (Exception ex)
@@ -2202,14 +2223,12 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                 SetTransferSummary($"Deleted {deletePaths.Length} item(s)");
             }
 
-            Refresh();
-            RaiseOtherFoldersChanged(deletePaths.Select(Path.GetDirectoryName));
+            RefreshAfterOperation(deletePaths.Select(Path.GetDirectoryName));
         }
         catch (OperationCanceledException)
         {
             SetTransferSummary("Delete canceled");
-            Refresh();
-            RaiseOtherFoldersChanged(deletePaths.Select(Path.GetDirectoryName));
+            RefreshAfterOperation(deletePaths.Select(Path.GetDirectoryName));
         }
         catch (Exception ex)
         {

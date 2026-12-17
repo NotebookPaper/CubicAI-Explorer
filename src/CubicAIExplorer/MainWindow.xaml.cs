@@ -1462,10 +1462,14 @@ public partial class MainWindow : Window
 
     // The shell ran the command (New folder, Delete, Paste, ...) behind the file list's
     // back, and nothing watches the folder: reload it so the result shows.
-    private static void RefreshAfterShellCommand(FileListViewModel? fileList, bool commandInvoked)
+    private void RefreshAfterShellCommand(FileListViewModel? fileList, bool commandInvoked)
     {
         if (commandInvoked && fileList != null && !string.IsNullOrWhiteSpace(fileList.CurrentPath))
+        {
             fileList.RefreshCommand.Execute(null);
+            // Other tabs / the other pane showing the same folder.
+            ViewModel.RefreshPanesShowing([fileList.CurrentPath], except: fileList);
+        }
     }
 
     [DllImport("user32.dll")]
@@ -3649,6 +3653,7 @@ public partial class MainWindow : Window
         var effect = ChooseFileDropEffect(e, destination);
         var droppedPaths = GetDroppedPaths(e).ToArray();
         e.Handled = true;
+        _dropLandedInThisWindow = true;
         _dragData = null;
         _dragFirstPath = null;
 
@@ -3843,7 +3848,48 @@ public partial class MainWindow : Window
         data.SetData(InternalDragFormat, true);
 
         // Link is offered too: Explorer makes shortcuts on Alt (or Ctrl+Shift).
-        DragDrop.DoDragDrop(listView, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        _dropLandedInThisWindow = false;
+        var result = DragDrop.DoDragDrop(listView, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        if (!_dropLandedInThisWindow)
+            RefreshAfterDragOut(paths, result);
+    }
+
+    // Set by this window's own drop handlers: such a drop refreshes what it changes itself.
+    private bool _dropLandedInThisWindow;
+
+    // The files were dropped on another program. If it moved them (Explorer does on the same
+    // drive, or with Shift) they are gone from the folder shown here, and nothing watches
+    // the folder. Explorer moves in the background and reports "nothing" rather than "Move",
+    // so the first dragged item is looked for a few times, off the UI thread, and the panes
+    // showing its folder re-list once it is gone. Three existence checks at most, no listing
+    // unless something changed.
+    private async void RefreshAfterDragOut(IReadOnlyList<string> paths, DragDropEffects result)
+    {
+        try
+        {
+            var probe = paths[0];
+            var folders = paths.Select(Path.GetDirectoryName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var fileSystem = ViewModel.FileSystemService;
+            var reportedMove = result.HasFlag(DragDropEffects.Move);
+
+            foreach (var delayMs in new[] { 300, 1500, 5000 })
+            {
+                await Task.Delay(delayMs);
+                var gone = await Task.Run(() => !fileSystem.FileExists(probe) && !fileSystem.DirectoryExists(probe));
+                if (gone || reportedMove)
+                {
+                    reportedMove = false;
+                    ViewModel.RefreshPanesShowing(folders);
+                }
+
+                if (gone)
+                    return;
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("Refresh after dragging files out failed", ex);
+        }
     }
 
     private bool _dragStartedOnItem;

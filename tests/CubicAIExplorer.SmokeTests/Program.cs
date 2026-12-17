@@ -44,6 +44,7 @@ internal static class Program
             Run("folder tree: F5 picks up folders changed outside the app", failures, () => TestFolderTreeFollowsRefresh(tempRoot));
             Run("folder tree: a reload keeps the node objects that stay", failures, () => TestFolderTreeReloadKeepsNodes(tempRoot));
             Run("failed listing: reported as failed, shown in the list, never empties the tree node", failures, () => TestFailedListingKeepsTreeAndSaysSo(tempRoot));
+            Run("other tabs / the other pane showing a changed folder re-list: once each, background tabs when shown", failures, () => TestOtherPanesFollowOperations(tempRoot));
             Run("bookmarks: a freshly created folder can be bookmarked (tree node path, Ctrl+B)", failures, () => TestBookmarkFreshFolder(tempRoot));
             Run("undo copy", failures, () => TestUndoCopy(tempRoot));
             Run("undo move", failures, () => TestUndoMove(tempRoot));
@@ -5809,6 +5810,105 @@ internal static class Program
         goneList.LoadDirectory(gone);
         Assert(goneList.ListingError == FileListViewModel.FolderGoneMessage, "Re-reading a folder that is gone should say so.");
         Assert(goneList.Items.Count == 1, "Re-reading a folder that is gone should not pretend it is empty.");
+    }
+
+    // An operation in one pane re-listed only that pane: the other pane and other tabs on
+    // the same folder (or on the folder files were moved from / to) stayed stale until F5.
+    private static void TestOtherPanesFollowOperations(string root)
+    {
+        var folderA = CreateCleanSubdir(root, "panes_a");
+        var folderB = CreateCleanSubdir(root, "panes_b");
+        var folderC = CreateCleanSubdir(root, "panes_c");
+        File.WriteAllText(Path.Combine(folderA, "one.txt"), "1");
+        File.WriteAllText(Path.Combine(folderC, "untouched.txt"), "c");
+
+        var vm = new MainViewModel(new FileSystemService(), new FakeClipboardService());
+        vm.NavigateToPath(folderA);
+        var tabA = vm.ActiveTab!;
+        vm.ToggleDualPaneCommand.Execute(null);
+        var right = vm.RightPaneTab!;
+        right.NavigateTo(folderB);
+        vm.OpenPathInNewTab(folderB);
+        var backgroundB = vm.Tabs.Single(tab => !ReferenceEquals(tab, tabA) && tab.CurrentPath == folderB);
+        vm.OpenPathInNewTab(folderC);
+        var backgroundC = vm.Tabs.Single(tab => tab.CurrentPath == folderC);
+        vm.ActiveTab = tabA;
+        WaitForTree(() => tabA.FileList.Items.Count == 1 && backgroundC.FileList.Items.Count == 1
+            && right.CurrentPath == folderB && right.FileList.CurrentPath == folderB);
+        PumpUntilIdle(tabA.FileList, right.FileList, backgroundB.FileList, backgroundC.FileList);
+
+        var listings = new Dictionary<FileListViewModel, int>();
+        foreach (var fileList in new[] { tabA.FileList, right.FileList, backgroundB.FileList, backgroundC.FileList })
+        {
+            listings[fileList] = 0;
+            fileList.DirectoryListed += (sender, _) => listings[(FileListViewModel)sender!]++;
+        }
+
+        // Left pane (A) moves its file into B: the right pane shows B and must show the file.
+        tabA.FileList.ImportDroppedFiles([Path.Combine(folderA, "one.txt")], folderB, moveFiles: true);
+        WaitForTree(() => right.FileList.Items.Any(static i => i.Name == "one.txt") && tabA.FileList.Items.Count == 0);
+        PumpUntilIdle(tabA.FileList, right.FileList);
+        Assert(right.FileList.Items.Any(static i => i.Name == "one.txt"), "The other pane showing the target folder should re-list.");
+        Assert(listings[right.FileList] == 1, $"The other pane should be listed once per operation, was {listings[right.FileList]}.");
+        Assert(listings[tabA.FileList] == 1, $"The acting pane should be listed once per operation, was {listings[tabA.FileList]}.");
+        Assert(listings[backgroundB.FileList] == 0 && backgroundB.FileList.Items.Count == 0,
+            "A background tab should not be listed while it is not shown.");
+        Assert(listings[backgroundC.FileList] == 0, "A tab on a folder the operation did not touch must not be listed.");
+
+        // The background tab on B catches up when it is brought to the front.
+        vm.ActiveTab = backgroundB;
+        WaitForTree(() => backgroundB.FileList.Items.Any(static i => i.Name == "one.txt"));
+        Assert(backgroundB.FileList.Items.Any(static i => i.Name == "one.txt"), "A background tab on a changed folder should re-list when activated.");
+        Assert(listings[backgroundB.FileList] == 1, "The background tab should be listed once when activated.");
+        vm.ActiveTab = tabA;
+        vm.ActiveTab = backgroundB;
+        PumpUntilIdle(backgroundB.FileList);
+        Assert(listings[backgroundB.FileList] == 1, "Activating the tab again without a change should not list it again.");
+
+        // An untouched tab is not listed on activation either.
+        vm.ActiveTab = backgroundC;
+        PumpUntilIdle(backgroundC.FileList);
+        Assert(listings[backgroundC.FileList] == 0, "Activating a tab nothing changed for should not list it.");
+
+        // Same folder in both panes: rename, new folder, delete and undo in one show in the other.
+        vm.ActiveTab = backgroundB;
+        var leftB = backgroundB.FileList;
+        leftB.NewFolderWithHistory("made");
+        WaitForTree(() => right.FileList.Items.Any(static i => i.Name == "made"));
+        Assert(right.FileList.Items.Any(static i => i.Name == "made"), "A new folder should show in the other pane on the same folder.");
+
+        WaitForTree(() => leftB.Items.Any(static i => i.Name == "one.txt"));
+        leftB.RenameItem(leftB.Items.Single(static i => i.Name == "one.txt"), "renamed.txt");
+        WaitForTree(() => right.FileList.Items.Any(static i => i.Name == "renamed.txt"));
+        Assert(right.FileList.Items.Any(static i => i.Name == "renamed.txt") && right.FileList.Items.All(static i => i.Name != "one.txt"),
+            "A rename should show in the other pane on the same folder.");
+
+        RunHistory(leftB.UndoCommand);
+        WaitForTree(() => right.FileList.Items.Any(static i => i.Name == "one.txt"));
+        Assert(right.FileList.Items.Any(static i => i.Name == "one.txt"), "An undo should show in the other pane on the same folder.");
+
+        leftB.DeletePaths([Path.Combine(folderB, "made")], permanentDelete: true, promptUser: false);
+        WaitForTree(() => right.FileList.Items.All(static i => i.Name != "made"));
+        Assert(right.FileList.Items.All(static i => i.Name != "made"), "A delete should show in the other pane on the same folder.");
+
+        // Changed behind the lists' back (shell menu, files dragged out and moved by Explorer).
+        File.WriteAllText(Path.Combine(folderB, "outside.txt"), "o");
+        vm.RefreshPanesShowing([folderB]);
+        WaitForTree(() => leftB.Items.Any(static i => i.Name == "outside.txt") && right.FileList.Items.Any(static i => i.Name == "outside.txt"));
+        Assert(leftB.Items.Any(static i => i.Name == "outside.txt") && right.FileList.Items.Any(static i => i.Name == "outside.txt"),
+            "A change reported from outside should re-list every pane on that folder.");
+    }
+
+    // Lets pending (asynchronous) listings of these lists finish.
+    private static void PumpUntilIdle(params FileListViewModel[] fileLists)
+    {
+        foreach (var fileList in fileLists)
+        {
+            var task = fileList.CurrentLoadTask;
+            WaitFor(() => { DoEvents(); return task.IsCompleted; }, 5000);
+        }
+
+        DoEvents();
     }
 
     private static void TestFolderTreeFollowsMoveAndUndo(string root)

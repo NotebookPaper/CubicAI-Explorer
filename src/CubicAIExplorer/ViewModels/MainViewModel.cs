@@ -884,6 +884,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         tab.FileList.PropertyChanged += OnFileListPropertyChanged;
         tab.FileList.DirectoryListed += OnFileListDirectoryListed;
         tab.FileList.OtherFoldersChanged += OnFileListOtherFoldersChanged;
+        tab.FileList.FoldersChanged += OnFileListFoldersChanged;
     }
 
     private void DetachTab(TabViewModel tab)
@@ -894,6 +895,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         tab.FileList.PropertyChanged -= OnFileListPropertyChanged;
         tab.FileList.DirectoryListed -= OnFileListDirectoryListed;
         tab.FileList.OtherFoldersChanged -= OnFileListOtherFoldersChanged;
+        tab.FileList.FoldersChanged -= OnFileListFoldersChanged;
+        _stalePanes.Remove(tab.FileList);
         tab.Dispose();
     }
 
@@ -2567,6 +2570,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     partial void OnActiveTabChanged(TabViewModel? value)
     {
         RefreshCurrentPaneState();
+        RefreshPaneIfStale(value);
     }
 
     partial void OnIsRightPaneActiveChanged(bool value)
@@ -3385,6 +3389,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
             IsRightPaneActive = false;
         }
 
+        if (IsDualPaneMode)
+            RefreshPaneIfStale(_rightPaneTab);
+
         RefreshCurrentPaneState();
         DualPaneModeChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -3570,10 +3577,39 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void OnFileListDirectoryListed(object? sender, DirectoryListedEventArgs e)
     {
         // The listing must have been made with the tree's own hidden-files setting.
-        if (sender is FileListViewModel fileList && fileList.ShowHiddenFiles != _userSettings.ShowHiddenFiles)
-            return;
+        if (sender is FileListViewModel fileList)
+        {
+            // It has just read its folder itself (the tab was browsed elsewhere or refreshed).
+            _stalePanes.Remove(fileList);
+            if (fileList.ShowHiddenFiles != _userSettings.ShowHiddenFiles)
+                return;
+        }
 
         FindFolderTreeNode(e.Path)?.SyncChildren(e.Folders);
+    }
+
+    // One list finished an operation: every other tab / pane showing a folder it changed re-lists.
+    private void OnFileListFoldersChanged(object? sender, IReadOnlyList<string> folders)
+    {
+        RefreshOpenPanesForDirectories(folders, except: sender as FileListViewModel);
+    }
+
+    /// <summary>
+    /// Folders were changed by something other than a file list's own operation (the Windows
+    /// shell menu, files dragged out and moved by Explorer): the panes showing them re-list,
+    /// and the folder tree refreshes the ones no visible pane just listed for it.
+    /// </summary>
+    public void RefreshPanesShowing(IEnumerable<string?> folders, FileListViewModel? except = null)
+    {
+        var changed = folders
+            .Where(static folder => !string.IsNullOrWhiteSpace(folder))
+            .Select(static folder => folder!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var listed = RefreshOpenPanesForDirectories(changed, except);
+        if (except != null)
+            listed.Add(except.CurrentPath.TrimEnd('\\'));
+        RefreshFolderTreeFolders(changed.Where(folder => !listed.Contains(folder.TrimEnd('\\'))));
     }
 
     private void OnFileListOtherFoldersChanged(object? sender, IReadOnlyList<string> folders)
@@ -4591,31 +4627,65 @@ public partial class MainViewModel : ObservableObject, IDisposable
             && extension[1..].All(char.IsDigit);
     }
 
-    private void RefreshOpenPanesForDirectories(IEnumerable<string> directories)
+    // File lists that show a folder an operation changed but are not on screen (background
+    // tabs, the right pane while dual pane is off): they re-list when they are shown.
+    private readonly HashSet<FileListViewModel> _stalePanes = [];
+
+    // Re-lists every tab / pane whose folder is one of the directories: the ones on screen
+    // now (one listing each), the others when they come to the front. Returns the folders
+    // that were re-listed now.
+    private HashSet<string> RefreshOpenPanesForDirectories(IEnumerable<string> directories, FileListViewModel? except = null)
     {
+        var listedNow = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var normalizedDirectories = directories
             .Where(static path => !string.IsNullOrWhiteSpace(path))
             .Select(static path => path.TrimEnd('\\'))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        if (normalizedDirectories.Length == 0)
-            return;
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (normalizedDirectories.Count == 0)
+            return listedNow;
 
-        foreach (var tab in Tabs)
+        IEnumerable<TabViewModel> panes = _rightPaneTab != null && !Tabs.Contains(_rightPaneTab)
+            ? Tabs.Append(_rightPaneTab)
+            : Tabs;
+        foreach (var tab in panes)
         {
-            if (normalizedDirectories.Any(path =>
-                string.Equals(tab.CurrentPath.TrimEnd('\\'), path, StringComparison.OrdinalIgnoreCase)))
+            var fileList = tab.FileList;
+            var path = tab.CurrentPath.TrimEnd('\\');
+            if (ReferenceEquals(fileList, except) || !normalizedDirectories.Contains(path))
+                continue;
+
+            if (IsPaneOnScreen(tab))
             {
-                tab.FileList.RefreshCommand.Execute(null);
+                if (RefreshPane(fileList))
+                    listedNow.Add(path);
+            }
+            else
+            {
+                _stalePanes.Add(fileList);
             }
         }
 
-        if (_rightPaneTab != null
-            && normalizedDirectories.Any(path =>
-                string.Equals(_rightPaneTab.CurrentPath.TrimEnd('\\'), path, StringComparison.OrdinalIgnoreCase)))
-        {
-            _rightPaneTab.FileList.RefreshCommand.Execute(null);
-        }
+        return listedNow;
+    }
+
+    private bool IsPaneOnScreen(TabViewModel tab)
+        => ReferenceEquals(tab, ActiveTab) || (IsDualPaneMode && ReferenceEquals(tab, _rightPaneTab));
+
+    // Search results are left alone: re-listing the folder would throw them away.
+    private bool RefreshPane(FileListViewModel fileList)
+    {
+        _stalePanes.Remove(fileList);
+        if (fileList.IsShowingSearchResults || string.IsNullOrWhiteSpace(fileList.CurrentPath))
+            return false;
+
+        fileList.RefreshCommand.Execute(null);
+        return true;
+    }
+
+    private void RefreshPaneIfStale(TabViewModel? tab)
+    {
+        if (tab != null && _stalePanes.Contains(tab.FileList))
+            RefreshPane(tab.FileList);
     }
 
     private static string GetSavedSearchesPath()
