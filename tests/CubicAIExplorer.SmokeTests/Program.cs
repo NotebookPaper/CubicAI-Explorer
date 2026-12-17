@@ -47,6 +47,7 @@ internal static class Program
             Run("bookmarks: a freshly created folder can be bookmarked (tree node path, Ctrl+B)", failures, () => TestBookmarkFreshFolder(tempRoot));
             Run("undo copy", failures, () => TestUndoCopy(tempRoot));
             Run("undo move", failures, () => TestUndoMove(tempRoot));
+            Run("undo / redo: off the calling thread through the queue, history stays right, Cancel drops the entry", failures, () => TestUndoRedoThroughQueue(tempRoot));
             Run("undo permanent delete", failures, () => TestUndoPermanentDelete(tempRoot));
             Run("clear history", failures, () => TestClearHistory(tempRoot));
             Run("select-all event", failures, () => TestSelectAllEvent(tempRoot));
@@ -361,11 +362,11 @@ internal static class Program
         Assert(vm.UndoDescription.Contains("Batch Rename", StringComparison.OrdinalIgnoreCase),
             "Undo description should reflect the grouped batch rename operation.");
 
-        vm.UndoCommand.Execute(null);
+        RunHistory(vm.UndoCommand);
         Assert(File.Exists(Path.Combine(folder, "alpha.txt")), "Undo should restore the first original name.");
         Assert(File.Exists(Path.Combine(folder, "beta.txt")), "Undo should restore the second original name.");
 
-        vm.RedoCommand.Execute(null);
+        RunHistory(vm.RedoCommand);
         Assert(File.Exists(Path.Combine(folder, "Alpha-07.md")), "Redo should reapply the first batch rename.");
         Assert(File.Exists(Path.Combine(folder, "Beta-08.md")), "Redo should reapply the second batch rename.");
     }
@@ -406,7 +407,7 @@ internal static class Program
         Assert(File.Exists(Path.Combine(folder, "after.txt")), "Rename should create target file.");
         Assert(vm.CanUndo, "Rename should create undo history.");
 
-        vm.UndoCommand.Execute(null);
+        RunHistory(vm.UndoCommand);
         Assert(File.Exists(original), "Undo rename should restore original name.");
     }
 
@@ -423,8 +424,8 @@ internal static class Program
         vm.LoadDirectory(folder);
         var item = vm.Items.Single(i => i.Name == "before.txt");
         vm.RenameItem(item, "after.txt");
-        vm.UndoCommand.Execute(null);
-        vm.RedoCommand.Execute(null);
+        RunHistory(vm.UndoCommand);
+        RunHistory(vm.RedoCommand);
 
         Assert(File.Exists(renamed), "Redo rename should reapply the rename.");
         Assert(!File.Exists(original), "Redo rename should remove original file name.");
@@ -746,7 +747,7 @@ internal static class Program
         Assert(!File.Exists(source), "Move should remove original.");
         Assert(vm.CanUndo, "Move should create undo history.");
 
-        vm.UndoCommand.Execute(null);
+        RunHistory(vm.UndoCommand);
         Assert(File.Exists(source), "Undo move should return file to source.");
     }
 
@@ -770,9 +771,72 @@ internal static class Program
         Assert(vm.CanUndo, "Copy should create undo history.");
         Assert(vm.UndoDescription.Contains("Copy", StringComparison.OrdinalIgnoreCase), "Undo label should describe copy.");
 
-        vm.UndoCommand.Execute(null);
+        RunHistory(vm.UndoCommand);
         Assert(!File.Exists(copied), "Undo copy should remove destination copy.");
         Assert(File.Exists(source), "Undo copy should preserve source.");
+    }
+
+    // Undo / redo of a move used to run on the thread that pressed Ctrl+Z - the UI thread,
+    // which froze the window for as long as a network share took.
+    private static void TestUndoRedoThroughQueue(string root)
+    {
+        var fs = new RecordingFileSystemService(new FileSystemService());
+        var vm = new FileListViewModel(fs, new FakeClipboardService());
+        var sourceDir = CreateCleanSubdir(root, "undo_queue_src");
+        var targetDir = CreateCleanSubdir(root, "undo_queue_dst");
+        var names = new[] { "a.txt", "b.txt", "c.txt" };
+        foreach (var name in names)
+            File.WriteAllText(Path.Combine(sourceDir, name), name);
+
+        vm.LoadDirectory(targetDir);
+        vm.ImportDroppedFiles(names.Select(name => Path.Combine(sourceDir, name)).ToArray(), targetDir, moveFiles: true);
+        Assert(names.All(name => File.Exists(Path.Combine(targetDir, name))), "The move should have happened.");
+
+        var callingThread = Environment.CurrentManagedThreadId;
+        fs.MoveCalls.Clear();
+        RunHistory(vm.UndoCommand);
+        Assert(names.All(name => File.Exists(Path.Combine(sourceDir, name)) && !File.Exists(Path.Combine(targetDir, name))),
+            "Undo should move every file back.");
+        Assert(!fs.MoveCalls.IsEmpty && fs.MoveCalls.All(call => call.ThreadId != callingThread),
+            "Undo must not move files on the thread that asked for it.");
+        Assert(fs.MoveCalls.All(static call => call.HasContext), "Undo should run with the queue's progress / Cancel context.");
+        Assert(fs.MoveCalls.Count == 1, $"Three files back into one folder should be one batch (progress 1..3), was {fs.MoveCalls.Count} calls.");
+        Assert(!vm.CanUndo && vm.CanRedo && vm.RedoDescription.Contains("Move", StringComparison.OrdinalIgnoreCase),
+            "After the undo the move should be the redo step, and nothing left to undo.");
+
+        fs.MoveCalls.Clear();
+        RunHistory(vm.RedoCommand);
+        Assert(names.All(name => File.Exists(Path.Combine(targetDir, name)) && !File.Exists(Path.Combine(sourceDir, name))),
+            "Redo should move every file again.");
+        Assert(!fs.MoveCalls.IsEmpty && fs.MoveCalls.All(call => call.ThreadId != callingThread),
+            "Redo must not move files on the thread that asked for it.");
+        Assert(vm.CanUndo && !vm.CanRedo, "After the redo the move should be the undo step again.");
+
+        // Something new done after an undo clears redo, as before.
+        RunHistory(vm.UndoCommand);
+        vm.LoadDirectory(sourceDir);
+        vm.NewFolderWithHistory("fresh");
+        Assert(vm.CanUndo && !vm.CanRedo && vm.UndoDescription.Contains("New Folder", StringComparison.OrdinalIgnoreCase),
+            "A new operation after an undo should clear redo and become the undo step.");
+
+        // Cancel half-way: one file is back, two are not; the entry is gone and the status says so.
+        var queue = new CancelOnFirstReportQueue { CancelOnFirstReport = false };
+        var cancelVm = new FileListViewModel(new FileSystemService(), new FakeClipboardService(), queue);
+        var cancelSource = CreateCleanSubdir(root, "undo_cancel_src");
+        var cancelTarget = CreateCleanSubdir(root, "undo_cancel_dst");
+        foreach (var name in names)
+            File.WriteAllText(Path.Combine(cancelSource, name), name);
+        cancelVm.LoadDirectory(cancelTarget);
+        cancelVm.ImportDroppedFiles(names.Select(name => Path.Combine(cancelSource, name)).ToArray(), cancelTarget, moveFiles: true);
+        Assert(cancelVm.CanUndo && Directory.GetFiles(cancelTarget).Length == 3, "The move to cancel the undo of should have happened.");
+
+        queue.CancelOnFirstReport = true;
+        RunHistory(cancelVm.UndoCommand);
+        Assert(Directory.GetFiles(cancelSource).Length == 1 && Directory.GetFiles(cancelTarget).Length == 2,
+            $"A cancelled undo should stop after the first file: {Directory.GetFiles(cancelSource).Length} back, {Directory.GetFiles(cancelTarget).Length} left.");
+        Assert(!cancelVm.CanUndo && !cancelVm.CanRedo, "A half-done undo can be neither undone nor redone as one step.");
+        Assert(cancelVm.TransferSummary.Contains("canceled", StringComparison.OrdinalIgnoreCase),
+            $"The status line should say the undo was canceled: '{cancelVm.TransferSummary}'.");
     }
 
     private static void TestUndoPermanentDelete(string root)
@@ -792,7 +856,7 @@ internal static class Program
         Assert(vm.UndoDescription.Contains("Permanent Delete", StringComparison.OrdinalIgnoreCase),
             "Undo label should describe permanent delete.");
 
-        vm.UndoCommand.Execute(null);
+        RunHistory(vm.UndoCommand);
         Assert(File.Exists(path), "Undo permanent delete should restore file.");
     }
 
@@ -1358,11 +1422,11 @@ internal static class Program
         var copied = Path.Combine(targetDir, "file.txt");
         Assert(File.Exists(copied), "Copy should place file.");
 
-        vm.UndoCommand.Execute(null);
+        RunHistory(vm.UndoCommand);
         Assert(!File.Exists(copied), "Undo should remove copy.");
         Assert(vm.CanRedo, "Redo should be available after undo copy.");
 
-        vm.RedoCommand.Execute(null);
+        RunHistory(vm.RedoCommand);
         Assert(File.Exists(copied), "Redo copy should recreate the file.");
     }
 
@@ -1384,11 +1448,11 @@ internal static class Program
         Assert(File.Exists(moved), "Move should place file.");
         Assert(!File.Exists(source), "Move should remove source.");
 
-        vm.UndoCommand.Execute(null);
+        RunHistory(vm.UndoCommand);
         Assert(File.Exists(source), "Undo should return file.");
         Assert(vm.CanRedo, "Redo should be available after undo move.");
 
-        vm.RedoCommand.Execute(null);
+        RunHistory(vm.RedoCommand);
         Assert(File.Exists(moved), "Redo move should place file again.");
         Assert(!File.Exists(source), "Redo move should remove source again.");
     }
@@ -4254,10 +4318,10 @@ internal static class Program
         Assert(File.Exists(newFilePath), "New file should be created.");
         Assert(vm.CanUndo, "New file should create undo history.");
 
-        vm.UndoCommand.Execute(null);
+        RunHistory(vm.UndoCommand);
         Assert(!File.Exists(newFilePath), "Undo new file should delete the file.");
 
-        vm.RedoCommand.Execute(null);
+        RunHistory(vm.RedoCommand);
         Assert(File.Exists(newFilePath), "Redo new file should recreate the file.");
 
         // Test Symbolic Link Undo/Redo
@@ -4270,10 +4334,10 @@ internal static class Program
             Assert(File.Exists(linkPath), "Symbolic link should be created.");
             Assert(vm.CanUndo, "Link creation should create undo history.");
 
-            vm.UndoCommand.Execute(null);
+            RunHistory(vm.UndoCommand);
             Assert(!File.Exists(linkPath), "Undo link creation should delete the link.");
 
-            vm.RedoCommand.Execute(null);
+            RunHistory(vm.RedoCommand);
             Assert(File.Exists(linkPath), "Redo link creation should recreate the link.");
         }
         catch (Exception ex)
@@ -4349,11 +4413,11 @@ internal static class Program
         var duplicatePath = Path.Combine(folder, "item (2).txt");
 
         Assert(vm.CanUndo, "Duplicate should create undo history.");
-        vm.UndoCommand.Execute(null);
+        RunHistory(vm.UndoCommand);
         Assert(!File.Exists(duplicatePath), "Undo duplicate should remove the copy.");
 
         Assert(vm.CanRedo, "Undo duplicate should create redo history.");
-        vm.RedoCommand.Execute(null);
+        RunHistory(vm.RedoCommand);
         Assert(File.Exists(duplicatePath), "Redo duplicate should restore the copy.");
     }
 
@@ -4556,10 +4620,10 @@ internal static class Program
         Assert(File.ReadAllText(createdPath) == "# Report\n\n- item", "Template creation should copy the template contents.");
         Assert(vm.CanUndo, "Template creation should create undo history.");
 
-        vm.UndoCommand.Execute(null);
+        RunHistory(vm.UndoCommand);
         Assert(!File.Exists(createdPath), "Undo template creation should remove the generated file.");
 
-        vm.RedoCommand.Execute(null);
+        RunHistory(vm.RedoCommand);
         Assert(File.Exists(createdPath), "Redo template creation should recreate the generated file.");
         Assert(File.ReadAllText(createdPath) == "# Report\n\n- item", "Redo template creation should preserve the template contents.");
     }
@@ -5671,7 +5735,7 @@ internal static class Program
         Assert(TreeChildNames(node).SequenceEqual(["Alpha", "Bravo", "Zulu"]),
             $"A renamed folder should be renamed (and re-sorted) in the tree, was [{string.Join(", ", TreeChildNames(node))}].");
 
-        fileList.UndoCommand.Execute(null);
+        RunHistory(fileList.UndoCommand);
         WaitForTree(() => TreeChildNames(node).Contains("Mike"));
         Assert(TreeChildNames(node).SequenceEqual(["Alpha", "Mike", "Zulu"]), "Undoing the rename should rename the tree node back.");
 
@@ -5768,7 +5832,7 @@ internal static class Program
         Task.Run(targetNode.LoadChildrenAsync).GetAwaiter().GetResult();
         Assert(TreeChildNames(targetNode).SequenceEqual(["Moved"]), "Expanding the target should show the moved folder.");
 
-        fileList.UndoCommand.Execute(null);
+        RunHistory(fileList.UndoCommand);
         WaitForTree(() => TreeChildNames(node).Length == 2 && TreeChildNames(targetNode).Length == 0, 5000);
         Assert(TreeChildNames(node).SequenceEqual(["Moved", "Target"]), "Undoing the move should put the folder back in the tree.");
         Assert(TreeChildNames(targetNode).Length == 0, "Undoing the move should take the folder out of the (loaded) target node.");
@@ -6079,6 +6143,19 @@ internal static class Program
             throw new InvalidOperationException(message);
     }
 
+    // Undo and redo go through the operation queue on a worker thread. Waits for the command
+    // to finish while letting the dispatcher run (the queue reports its progress through it).
+    private static void RunHistory(CommunityToolkit.Mvvm.Input.IRelayCommand command)
+    {
+        if (command is not CommunityToolkit.Mvvm.Input.IAsyncRelayCommand asyncCommand)
+            throw new InvalidOperationException("Undo / redo should be asynchronous commands.");
+
+        var task = asyncCommand.ExecuteAsync(null);
+        WaitFor(() => { DoEvents(); return task.IsCompleted; }, 30000);
+        Assert(task.IsCompleted, "Undo / redo did not finish within 30 seconds.");
+        task.GetAwaiter().GetResult();
+    }
+
     private static void RunOnDispatcher(Action action)
     {
         EnsureSmokeApplication();
@@ -6271,8 +6348,19 @@ internal static class Program
         public string LastCompletedStatusText => string.Empty;
         public System.Collections.ObjectModel.ReadOnlyObservableCollection<FileOperationQueueHistoryEntry> RecentOperations { get; } = new([]);
         public Task<T> EnqueueAsync<T>(string description, Func<T> operation) => Task.FromResult(operation());
+        public bool CancelOnFirstReport { get; set; } = true;
+
         public Task<T> EnqueueAsync<T>(string description, Func<IFileOperationContext, T> operation)
-            => Task.FromResult(operation(new ProbeOperationContext { CancelOnFirstReport = true }));
+        {
+            try
+            {
+                return Task.FromResult(operation(new ProbeOperationContext { CancelOnFirstReport = CancelOnFirstReport }));
+            }
+            catch (Exception ex)
+            {
+                return Task.FromException<T>(ex);
+            }
+        }
         public void CancelCurrent() { }
     }
 
@@ -6388,7 +6476,14 @@ internal static class Program
             IEnumerable<string> sourcePaths,
             string destinationDirectory,
             FileTransferCollisionResolution collisionResolution = FileTransferCollisionResolution.KeepBoth,
-            IFileOperationContext? operationContext = null) => _inner.MoveFiles(sourcePaths, destinationDirectory, collisionResolution, operationContext);
+            IFileOperationContext? operationContext = null)
+        {
+            MoveCalls.Add((Environment.CurrentManagedThreadId, operationContext != null));
+            return _inner.MoveFiles(sourcePaths, destinationDirectory, collisionResolution, operationContext);
+        }
+
+        // Which thread each move ran on, and whether it was given a context (progress + Cancel).
+        public System.Collections.Concurrent.ConcurrentBag<(int ThreadId, bool HasContext)> MoveCalls { get; } = [];
 
         public void DeleteFiles(IEnumerable<string> paths, bool permanentDelete = false, IFileOperationContext? operationContext = null)
             => _inner.DeleteFiles(paths, permanentDelete, operationContext);

@@ -31,6 +31,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
     private readonly Stack<HistoryOperation> _undoStack = [];
     private readonly Stack<HistoryOperation> _redoStack = [];
     private bool _isApplyingHistory;
+    private int _historyVersion;
     private readonly string _undoStagingPath;
     private CancellationTokenSource? _loadDirectoryCts;
     private int _loadDirectoryVersion;
@@ -269,9 +270,9 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             var createdFileName = Path.GetFileName(createdPath);
             PushHistory(
                 "Undo New File",
-                () => _fileSystemService.DeleteFiles([createdPath], permanentDelete: true),
+                _ => _fileSystemService.DeleteFiles([createdPath], permanentDelete: true),
                 "Redo New File",
-                () => _fileSystemService.CreateFile(parentPath, createdFileName));
+                _ => _fileSystemService.CreateFile(parentPath, createdFileName));
             Refresh();
         }
         catch (Exception ex)
@@ -296,9 +297,9 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             var createdFileName = Path.GetFileName(createdPath);
             PushHistory(
                 "Undo New File",
-                () => _fileSystemService.DeleteFiles([createdPath], permanentDelete: true),
+                _ => _fileSystemService.DeleteFiles([createdPath], permanentDelete: true),
                 "Redo New File",
-                () => _fileSystemService.CreateFileFromTemplate(parentPath, templatePath, createdFileName));
+                _ => _fileSystemService.CreateFileFromTemplate(parentPath, templatePath, createdFileName));
             Refresh();
         }
         catch (Exception ex)
@@ -317,9 +318,9 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             _fileSystemService.CreateSymbolicLink(linkPath, targetPath);
             PushHistory(
                 "Undo Create Link",
-                () => _fileSystemService.DeleteFiles([linkPath], permanentDelete: true),
+                _ => _fileSystemService.DeleteFiles([linkPath], permanentDelete: true),
                 "Redo Create Link",
-                () => _fileSystemService.CreateSymbolicLink(linkPath, targetPath));
+                _ => _fileSystemService.CreateSymbolicLink(linkPath, targetPath));
             Refresh();
         }
         catch (Exception ex)
@@ -348,9 +349,9 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             var fileName = Path.GetFileName(createdPath);
             PushHistory(
                 "Undo New File",
-                () => _fileSystemService.DeleteFiles([createdPath], permanentDelete: true),
+                _ => _fileSystemService.DeleteFiles([createdPath], permanentDelete: true),
                 "Redo New File",
-                () => _fileSystemService.CreateFile(parentPath, fileName));
+                _ => _fileSystemService.CreateFile(parentPath, fileName));
             Refresh();
         }
         catch (Exception ex)
@@ -374,9 +375,9 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             _fileSystemService.CreateSymbolicLink(linkPath, item.FullPath);
             PushHistory(
                 "Undo Create Link",
-                () => _fileSystemService.DeleteFiles([linkPath], permanentDelete: true),
+                _ => _fileSystemService.DeleteFiles([linkPath], permanentDelete: true),
                 "Redo Create Link",
-                () => _fileSystemService.CreateSymbolicLink(linkPath, item.FullPath));
+                _ => _fileSystemService.CreateSymbolicLink(linkPath, item.FullPath));
             Refresh();
         }
         catch (Exception ex)
@@ -676,9 +677,9 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             var folderName = Path.GetFileName(createdPath);
             PushHistory(
                 "Undo New Folder",
-                () => _fileSystemService.DeleteFiles([createdPath], permanentDelete: true),
+                _ => _fileSystemService.DeleteFiles([createdPath], permanentDelete: true),
                 "Redo New Folder",
-                () => _fileSystemService.CreateFolder(parentPath, folderName),
+                _ => _fileSystemService.CreateFolder(parentPath, folderName),
                 [parentPath]);
             Refresh();
         }
@@ -831,55 +832,62 @@ public partial class FileListViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand(CanExecute = nameof(CanUndo))]
-    private void Undo()
-    {
-        if (_undoStack.Count == 0) return;
-
-        var operation = _undoStack.Pop();
-
-        try
-        {
-            _isApplyingHistory = true;
-            operation.UndoAction();
-            _redoStack.Push(operation);
-            Refresh();
-            RaiseOtherFoldersChanged(operation.Folders ?? []);
-        }
-        catch (Exception ex)
-        {
-            _dialogService.ShowMessage($"Undo failed: {ex.Message}", "Undo Error", System.Windows.MessageBoxImage.Error);
-        }
-        finally
-        {
-            _isApplyingHistory = false;
-            UpdateHistoryState();
-        }
-    }
+    private Task Undo() => ApplyHistoryAsync(undo: true);
 
     [RelayCommand(CanExecute = nameof(CanRedo))]
-    private void Redo()
-    {
-        if (_redoStack.Count == 0) return;
+    private Task Redo() => ApplyHistoryAsync(undo: false);
 
-        var operation = _redoStack.Pop();
+    // Undo and redo move, copy and delete files like any other operation, so they go
+    // through the operation queue: off the UI thread (a network share can take minutes),
+    // with progress and Cancel. Nothing here waits on the UI thread.
+    private async Task ApplyHistoryAsync(bool undo)
+    {
+        var from = undo ? _undoStack : _redoStack;
+        if (from.Count == 0 || _isApplyingHistory)
+            return;
+
+        var operation = from.Pop();
+        var title = undo ? "Undo" : "Redo";
+        var description = undo ? operation.UndoDescription : operation.RedoDescription;
+        var action = undo ? operation.UndoAction : operation.RedoAction;
+        var versionBefore = _historyVersion;
+        _isApplyingHistory = true;
+        UpdateHistoryState();
 
         try
         {
-            _isApplyingHistory = true;
-            operation.RedoAction();
-            _undoStack.Push(operation);
-            Refresh();
-            RaiseOtherFoldersChanged(operation.Folders ?? []);
+            await _fileOperationQueueService.EnqueueAsync(description, context =>
+            {
+                action(context);
+                // The file service returns from a cancelled move instead of throwing.
+                context.CancellationToken.ThrowIfCancellationRequested();
+                return true;
+            });
+
+            (undo ? operation.AfterUndo : operation.AfterRedo)?.Invoke();
+            // Something new was done while this ran: that cleared redo, and this entry
+            // no longer follows from the state of the disk.
+            if (versionBefore == _historyVersion)
+                (undo ? _redoStack : _undoStack).Push(operation);
+            SetTransferSummary($"{description} done");
+        }
+        catch (OperationCanceledException)
+        {
+            // Half undone: it can neither be undone again nor redone as one step.
+            SetTransferSummary($"{description} canceled part-way; it was removed from the {title.ToLowerInvariant()} history");
         }
         catch (Exception ex)
         {
-            _dialogService.ShowMessage($"Redo failed: {ex.Message}", "Redo Error", System.Windows.MessageBoxImage.Error);
+            _dialogService.ShowMessage($"{title} failed: {ex.Message}", $"{title} Error", System.Windows.MessageBoxImage.Error);
         }
         finally
         {
             _isApplyingHistory = false;
             UpdateHistoryState();
         }
+
+        Refresh();
+        RaiseOtherFoldersChanged(operation.Folders ?? []);
     }
 
     [RelayCommand]
@@ -1784,18 +1792,12 @@ public partial class FileListViewModel : ObservableObject, IDisposable
             UpdateManualSortName(previousName, nextName);
             PushHistory(
                 "Undo Rename",
-                () =>
-                {
-                    _fileSystemService.RenameFile(renamedPath, previousName);
-                    UpdateManualSortName(nextName, previousName);
-                },
+                _ => _fileSystemService.RenameFile(renamedPath, previousName),
                 "Redo Rename",
-                () =>
-                {
-                    _fileSystemService.RenameFile(previousPath, nextName);
-                    UpdateManualSortName(previousName, nextName);
-                },
-                [Path.GetDirectoryName(previousPath)]);
+                _ => _fileSystemService.RenameFile(previousPath, nextName),
+                [Path.GetDirectoryName(previousPath)],
+                afterUndo: () => UpdateManualSortName(nextName, previousName),
+                afterRedo: () => UpdateManualSortName(previousName, nextName));
             Refresh();
         }
         catch (Exception ex)
@@ -1829,9 +1831,9 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
             PushHistory(
                 "Undo Batch Rename",
-                () => _batchRenameService.ApplyRenamePlan(_fileSystemService, undoPlan),
+                _ => _batchRenameService.ApplyRenamePlan(_fileSystemService, undoPlan),
                 "Redo Batch Rename",
-                () => _batchRenameService.ApplyRenamePlan(_fileSystemService, plan));
+                _ => _batchRenameService.ApplyRenamePlan(_fileSystemService, plan));
             Refresh();
         }
         catch (Exception ex)
@@ -2051,31 +2053,33 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
     private void RegisterMoveUndo(IReadOnlyList<FileTransferResult> results)
     {
-        if (_isApplyingHistory || results.Count == 0) return;
+        if (results.Count == 0) return;
 
         var undoData = results.ToArray();
         PushHistory(
             "Undo Move",
-            () =>
-            {
-                foreach (var item in undoData)
-                {
-                    var destinationDir = Path.GetDirectoryName(item.SourcePath);
-                    if (string.IsNullOrWhiteSpace(destinationDir)) continue;
-                    _fileSystemService.MoveFiles([item.DestinationPath], destinationDir);
-                }
-            },
+            context => MoveEachToFolder(undoData, static item => item.DestinationPath, static item => item.SourcePath, context),
             "Redo Move",
-            () =>
-            {
-                foreach (var item in undoData)
-                {
-                    var destinationDir = Path.GetDirectoryName(item.DestinationPath);
-                    if (string.IsNullOrWhiteSpace(destinationDir)) continue;
-                    _fileSystemService.MoveFiles([item.SourcePath], destinationDir);
-                }
-            },
+            context => MoveEachToFolder(undoData, static item => item.SourcePath, static item => item.DestinationPath, context),
             GetTransferFolders(undoData));
+    }
+
+    // Moves every item from one of its two paths into the folder of the other. One call per
+    // target folder (usually one in all), so progress counts through the whole batch and
+    // Cancel stops between two items.
+    private void MoveEachToFolder(
+        IEnumerable<FileTransferResult> items,
+        Func<FileTransferResult, string> from,
+        Func<FileTransferResult, string> to,
+        IFileOperationContext? context)
+    {
+        foreach (var group in items
+                     .Select(item => (Source: from(item), Folder: Path.GetDirectoryName(to(item))))
+                     .Where(static pair => !string.IsNullOrWhiteSpace(pair.Folder))
+                     .GroupBy(static pair => pair.Folder!, StringComparer.OrdinalIgnoreCase))
+        {
+            _fileSystemService.MoveFiles(group.Select(static pair => pair.Source).ToArray(), group.Key, operationContext: context);
+        }
     }
 
     private static string?[] GetTransferFolders(IEnumerable<FileTransferResult> results)
@@ -2088,7 +2092,7 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
     private void RegisterCopyUndo(IReadOnlyList<FileTransferResult> results)
     {
-        if (_isApplyingHistory || results.Count == 0) return;
+        if (results.Count == 0) return;
 
         var copiedPaths = results.Select(static x => x.DestinationPath).ToArray();
         var sourcePaths = results.Select(static x => x.SourcePath).ToArray();
@@ -2098,15 +2102,16 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
         PushHistory(
             "Undo Copy",
-            () => _fileSystemService.DeleteFiles(copiedPaths, permanentDelete: true),
+            context => _fileSystemService.DeleteFiles(copiedPaths, permanentDelete: true, context),
             "Redo Copy",
-            () =>
+            context =>
             {
                 for (var i = 0; i < sourcePaths.Length; i++)
                 {
+                    context?.CancellationToken.ThrowIfCancellationRequested();
                     var destinationDir = destinationDirectories[i];
                     if (string.IsNullOrWhiteSpace(destinationDir)) continue;
-                    _fileSystemService.CopyFiles([sourcePaths[i]], destinationDir);
+                    _fileSystemService.CopyFiles([sourcePaths[i]], destinationDir, operationContext: context);
                 }
             },
             destinationDirectories.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
@@ -2114,15 +2119,18 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
     private void RegisterPermanentDeleteUndo(IReadOnlyList<FileTransferResult> stagedItems)
     {
-        if (_isApplyingHistory || stagedItems.Count == 0) return;
+        if (stagedItems.Count == 0) return;
 
         var restoreData = stagedItems.ToArray();
         PushHistory(
             "Undo Permanent Delete",
-            () =>
+            context =>
             {
-                foreach (var item in restoreData)
+                for (var i = 0; i < restoreData.Length; i++)
                 {
+                    context?.CancellationToken.ThrowIfCancellationRequested();
+                    var item = restoreData[i];
+                    context?.ReportProgress(i, restoreData.Length, Path.GetFileName(item.SourcePath));
                     var restoreDir = Path.GetDirectoryName(item.SourcePath);
                     if (string.IsNullOrWhiteSpace(restoreDir)) continue;
 
@@ -2138,13 +2146,8 @@ public partial class FileListViewModel : ObservableObject, IDisposable
                 }
             },
             "Redo Permanent Delete",
-            () =>
-            {
-                foreach (var item in restoreData)
-                {
-                    _fileSystemService.MoveFiles([item.SourcePath], _undoStagingPath);
-                }
-            },
+            context => _fileSystemService.MoveFiles(
+                restoreData.Select(static item => item.SourcePath).ToArray(), _undoStagingPath, operationContext: context),
             restoreData.Select(static item => Path.GetDirectoryName(item.SourcePath))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
     }
@@ -2215,20 +2218,29 @@ public partial class FileListViewModel : ObservableObject, IDisposable
     }
 
     // folders: the folders the operation touches, so undo / redo can tell the folder tree.
-    private void PushHistory(string undoDescription, Action undoAction, string redoDescription, Action redoAction,
-        IReadOnlyList<string?>? folders = null)
+    // The undo / redo actions run on a worker thread (see ApplyHistoryAsync) and get the
+    // operation's context for progress and Cancel; they may only touch the disk.
+    // afterUndo / afterRedo run on the calling thread once the action went through.
+    private void PushHistory(
+        string undoDescription,
+        Action<IFileOperationContext?> undoAction,
+        string redoDescription,
+        Action<IFileOperationContext?> redoAction,
+        IReadOnlyList<string?>? folders = null,
+        Action? afterUndo = null,
+        Action? afterRedo = null)
     {
-        if (_isApplyingHistory) return;
-
-        _undoStack.Push(new HistoryOperation(undoDescription, undoAction, redoDescription, redoAction, folders));
+        _historyVersion++;
+        _undoStack.Push(new HistoryOperation(undoDescription, undoAction, redoDescription, redoAction, folders, afterUndo, afterRedo));
         _redoStack.Clear();
         UpdateHistoryState();
     }
 
     private void UpdateHistoryState()
     {
-        CanUndo = _undoStack.Count > 0;
-        CanRedo = _redoStack.Count > 0;
+        // While an undo / redo runs neither is offered: the next one starts from its result.
+        CanUndo = _undoStack.Count > 0 && !_isApplyingHistory;
+        CanRedo = _redoStack.Count > 0 && !_isApplyingHistory;
         UndoDescription = _undoStack.Count > 0 ? _undoStack.Peek().UndoDescription : "Undo";
         RedoDescription = _redoStack.Count > 0 ? _redoStack.Peek().RedoDescription : "Redo";
     }
@@ -2242,10 +2254,12 @@ public partial class FileListViewModel : ObservableObject, IDisposable
 
     private sealed record HistoryOperation(
         string UndoDescription,
-        Action UndoAction,
+        Action<IFileOperationContext?> UndoAction,
         string RedoDescription,
-        Action RedoAction,
-        IReadOnlyList<string?>? Folders = null);
+        Action<IFileOperationContext?> RedoAction,
+        IReadOnlyList<string?>? Folders = null,
+        Action? AfterUndo = null,
+        Action? AfterRedo = null);
 
     private sealed record SearchCriteria(
         string SearchTerm,
