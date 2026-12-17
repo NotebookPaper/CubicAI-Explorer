@@ -107,6 +107,14 @@ App.xaml.cs creates services
 - Prefer `BitmapSource.Freeze()` for any images used cross-thread
 - Name collisions in file operations use numeric suffix: `file (2).txt`
 - Delete operations use Recycle Bin by default (`Microsoft.VisualBasic.FileIO.FileSystem`)
+- A file-list operation ends in `RefreshAfterOperation(otherFolders)`, not a bare `Refresh()`: that is what tells the
+  folder tree and the other tabs / pane showing those folders
+- Read a folder for display with `ListDirectory` (items + error) and sub-folders with `TryGetSubDirectories`; an empty
+  list from a failed read must never be shown or synced as "the folder is empty"
+- Undo / redo actions run on a worker thread through the operation queue: they may only touch the disk
+- A new `KeyBinding` in `MainWindow.xaml` has to be classified in `Services/TextBoxKeys.cs` and the `text box key
+  routing` smoke test (may it fire while a text box has the focus?)
+- `ViewModels/FileListViewModel.cs` has CRLF line endings, every other file LF: keep each file's endings
 
 ### Big folders / network shares
 - A listing must not touch the disk per item: on a share every access is a network round trip. Type names come

@@ -69,6 +69,19 @@ Continue in `C:\dev\CubicAI_rewrite` on `CubicAIExplorer.sln`.
   - `bbc16b7` while a text box has the focus, the window's file shortcuts cannot fire (`RootPanel_KeyDown`, `Services/TextBoxKeys.cs`). F2 / Ctrl+D leaking to the files is confirmed; why Ctrl+C failed for David was not found - by WPF's source the text box already wins that key.
   - Four new smoke tests, built but not run. Windows steps: `docs/fidelity-review.md`, "Drag-drop from Explorer, zips in Explorer, address-bar Ctrl+C (2026-12-16)".
 
+- **Branch `fable-fidelity`: nine known issues** (2026-12-17; not merged, not yet run on Windows)
+  - The items left in the "Noticed, not changed" lists and review notes of the 2026-12-16 passes. `e74af1b`..`45c0c65`; causes, changes, the text-box shortcut table and Windows test steps per item: `docs/fidelity-review.md`, "Nine known issues (2026-12-17)".
+  - `e74af1b` `FileListViewModel.cs` has its CRLF endings back (it is the one CRLF file; keep it that way - compare `git diff --stat` with `git diff --ignore-cr-at-eol --stat`).
+  - `375c3b6` folder copies report per file (throttled) and Cancel stops between files; a cancelled transfer returns results (`FileTransferStatus.Canceled`) instead of throwing.
+  - `e4cb9e5` `IFileSystemService.ListDirectory` / `TryGetSubDirectories` say when a folder could not be read; the list shows `ListingError`, the tree is not synced from a failed listing.
+  - `69e72db` undo / redo are async commands running through the file operation queue (history actions take the operation context and may only touch the disk; `afterUndo` / `afterRedo` run back on the caller).
+  - `8d9c126` every file-list operation ends in `RefreshAfterOperation` -> `FoldersChanged`; `MainViewModel` re-lists other panes on those folders (background tabs when shown), also after shell-menu commands and files dragged out.
+  - `ff1f695` a press on one of several selected items keeps the selection so a drag carries all of them (`Services/DragSelection.cs`); the tree drop effect was already right since `81ab594` and got a test.
+  - `dab7692` virtual-file drops (`FileGroupDescriptorW` + `FileContents`: zip folder items, Outlook attachments): `Services/VirtualFileDrop.cs` (parsing, name checks, staging), `VirtualFileDropReader.cs` (COM), `DragSessionTracker.cs` (the drag is read once, a refusal logged once).
+  - `8a5023a` drive bar and tree roots follow `WM_DEVICECHANGE` and, on window activation, a changed set of drive letters; drives are merged, not rebuilt.
+  - `a657435` text boxes: an allow-list of shortcuts that reach the window while typing (`Services/TextBoxKeys.cs`); a new `KeyBinding` must be classified in the `text box key routing` smoke test.
+  - Ten new or reworked smoke tests, built but not run. Open afterwards: the "Noticed, not changed" list of that section (whole Outlook messages, virtual drops block the window while the source hands over content, staging folders in `%TEMP%` are never cleaned).
+
 - **Spec 023: Code Review Fixes v2** (New in this session)
   - Fixed advanced-search hidden/system inclusion semantics, the saved-search replay navigation race, and folder-tree sync overlap/path-prefix bugs.
   - Hardened single-instance IPC payload handling, zip extraction directory checks, bookmark-properties path sanitization, shell-context-menu static state, and external-tool argument quoting.

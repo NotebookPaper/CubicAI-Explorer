@@ -571,8 +571,8 @@ What changed:
 it is started "as administrator" (or from an elevated program), Windows blocks every drag from a normal Explorer
 window: no-drop cursor everywhere, and nothing reaches the app - `dragdrop.log` stays empty.
 
-Not supported: drags that carry no real files (`FileGroupDescriptor` / `FileContents` only - an Outlook attachment, a
-browser link). They get the no-drop cursor and a log entry. Alt (make a shortcut) is not implemented; Alt behaves like
+Not supported at the time: drags that carry no real files (`FileGroupDescriptor` / `FileContents` only - an Outlook
+attachment, a browser link); accepted since 2026-12-17, see "Nine known issues", item 2. Alt (make a shortcut) is not implemented; Alt behaves like
 no key.
 
 #### Needs a Windows test
@@ -649,6 +649,279 @@ filter, search boxes and the rename box; dialogs are separate windows without fi
   `zip: opening it or Open in Explorer starts Explorer on the zip`, `zip: Explorer is started with the quoted path`,
   `text boxes: editing keys stay with the text ...`. The first one, as committed in `81ab594`, wrote its share paths
   with one leading backslash and would have failed; fixed in `d62b61f`.
+
+## Nine known issues (2026-12-17)
+
+The nine items collected in the "Noticed, not changed" lists above and in the review notes of the 2026-12-16 passes.
+Commits `e74af1b`..`45c0c65`. Found and fixed by reading the code on Linux; **nothing has been run under WPF**. What
+could be run on Linux was: the file service, the file-list view model and the new parser / tracker classes were
+compiled into a throw-away console project with stand-ins for the WPF types and exercised against temp folders (copy
+progress and cancel, undo / redo through the queue, listing failure, descriptor parsing and staging, drag session).
+The window, the main view model and the COM code are unrun.
+
+Each item says **CONFIRMED** (the cause is in the code as described) or **SUSPECTED**.
+
+### 1. Dragging a multi-selection carried only the pressed item
+
+**CONFIRMED.** The lists had no handling for a press on an already-selected item, so WPF's `ListViewItem` reduced the
+selection to that item on mouse-down; `TryInitiateDrag` then read `SelectedItems` - one item.
+
+Changed (`ff1f695`, which also holds item 4's test - see "Noticed"): `KeepSelectionForDrag` takes the press
+(`PreviewMouseLeftButtonDown`, both panes) when it is on one of several selected items with no Ctrl / Shift and no
+double-click (`Services/DragSelection.cs`); the item still gets the focus. If no drag follows, mouse-up selects just
+that item, as Explorer does.
+
+Windows test:
+1. Select 4 files (Ctrl+click or Shift+click). Press on one of them and drag to another folder in the list, to a
+   tree node, to an Explorer window: all 4 go.
+2. Select 4 files, click one of them without moving: on release only that one is selected.
+3. Select 4 files, double-click one: it opens. Ctrl+click one: it is deselected. Shift+click: range as before.
+4. Rubber-band / keyboard selection, right-click on a selection (menu for all of them), F2 inline rename and clicking
+   into the rename box: unchanged. Check List and Tiles view and the right pane (F6) too.
+
+### 2. Drops of virtual files were refused; the per-drag cache
+
+**CONFIRMED.** Only `CF_HDROP` counted. A drag that carries `FileGroupDescriptorW` + `FileContents` (an item of a zip
+folder shown in Explorer, an Outlook attachment, a file from a browser) got the no-drop cursor.
+
+Changed (`dab7692`):
+- `Services/VirtualFileDrop.cs` reads the descriptor (Unicode, or the ANSI one older programs send): several items,
+  paths with sub-folders, folder entries, sizes over 4 GB, write times. The names come from the other program and are
+  joined to the drop target, so a name that is rooted (`C:\x`, `\\server\x`, `\x`), climbs (`..`), or contains `:`
+  `<>"|?*` or control characters is left out, and the staged path is checked once more against the staging folder.
+- `Services/VirtualFileDropReader.cs` asks the drag's COM data object for each `FileContents` by index (WPF's own
+  `GetData` cannot pass the index) and accepts `IStream` and `HGLOBAL`.
+- The contents are written to `%TEMP%\CubicAIExplorer\DropStaging\<id>` **while the drop is being answered, on the UI
+  thread** - the only time and thread the other program's object can be used. Cubic and the source program wait for
+  that (wait cursor). From there the files are **moved** to the drop target by the normal drop path
+  (`ImportStagedDropAsync` -> `ImportDroppedFilesAsync`): operation queue, progress, Cancel, `name (2)` on a name
+  conflict, undo, refresh of panes and tree. Items that could not be read are named in one message.
+- The effect is Copy (`DropEffectChooser.ChooseForVirtualFiles`); Move only when that is all the source allows.
+- `CF_HDROP` drops go the way they did.
+
+**Cache (dnd_zip_verified.md):** SUSPECTED as described there - whether WPF hands out a new `IDataObject` wrapper per
+`DragOver` could not be checked here. `GetFirstDraggedPath` / `LogRefusedDrag` are replaced by
+`Services/DragSessionTracker.cs`: an event belongs to the running drag if the data object is the same **or** it
+follows the previous drag event within a second (Windows keeps calling DragOver while a drag rests on a window). The
+dragged list is read once per drag and a refusal is logged once per drag, not per folder passed over. A drop ends the
+drag and always reads the data afresh.
+
+Windows test:
+1. Double-click a zip (opens in Explorer). Drag one file from the zip window into Cubic's file list: `+` cursor, the
+   file appears. Drag several files and a folder with sub-folders: all arrive with their structure.
+2. Drop a zip item whose name already exists in the target: it arrives as `name (2)`, nothing is overwritten.
+   Ctrl+Z removes the dropped files again.
+3. Drop zip items onto a folder in the list, onto a folder-tree node, and into the right pane.
+4. Outlook (classic): drag one and then several attachments from a mail into Cubic. Dragging a whole mail is **not**
+   supported (see "Noticed") - a message names the item.
+5. Browser: drag a downloaded file from the browser's download list or an image from a page. Either it arrives or a
+   log entry is written; send `dragdrop.log` if it is refused.
+6. A large zip item (several hundred MB): Cubic shows the wait cursor until the content is extracted, then the status
+   bar shows the move. Note how long the wait is - if it is too long, say so.
+7. Drag a plain file from Explorer around over Cubic for 20 seconds without dropping, then drop it on its own folder
+   (refused): `%LOCALAPPDATA%\CubicAIExplorer\dragdrop.log` has gained **one** line, not hundreds.
+8. Normal drags from Explorer (local, network, onto tabs) behave as before.
+
+### 3. Undo / redo ran on the UI thread
+
+**CONFIRMED.** `FileListViewModel.Undo` / `Redo` called the undo action directly; for a move that is
+`_fileSystemService.MoveFiles`, on the thread that pressed Ctrl+Z.
+
+Changed (`69e72db`): both are async commands that enqueue the action on the file operation queue - worker thread,
+progress in the status bar, Cancel. The undo of a move is one batch per target folder (progress counts 1..n) instead
+of one call per file. While one runs neither Undo nor Redo is offered. If it is cancelled or fails part-way the entry
+is dropped from the history and the status bar says so (a half-undone step can be neither undone nor redone as one).
+Something new done while an undo is still running clears redo as always. There is no `.Wait()` / `.Result` /
+`GetResult()` on this path; the two blocking wrappers left in the class (`ImportDroppedFiles`, `DeletePaths`) are
+only called by the smoke tests.
+
+Windows test:
+1. Move ~200 files (or a few large ones) to a network share, then Ctrl+Z: the window stays usable, the status bar
+   shows "Undo Move (n/200)", the files return. Ctrl+Y moves them again.
+2. During a long undo press the Cancel button of the operation: it stops; the status bar says the undo was cancelled
+   part-way; Undo is greyed for that step.
+3. Undo / redo of rename, new folder, new file, copy, permanent delete, batch rename: same results as before.
+4. Undo in one pane while the other pane shows the same folder: both update (item 6).
+
+### 4. A drop onto a folder-tree node moved by default, also across drives
+
+**CONFIRMED as already fixed** by `81ab594` (2026-12-16): `FolderTree_DragOver` / `FolderTree_Drop` take the effect from
+`DropEffectChooser` like the file lists; the item was carried over from an older list. No code change; `ff1f695` adds
+a test with tree-style targets (drive roots, mapped drives, share nodes) and a check that the tree handlers do not
+pick Move or Copy themselves.
+
+Windows test: drag a file from `C:` onto a tree node of another drive and of a network share: `+` cursor, a copy.
+Onto a node of the same drive: move. Ctrl / Shift override both ways.
+
+### 5. Drives plugged in or mapped after startup did not appear
+
+**CONFIRMED.** `LoadDrives` ran once in the constructor (and after the Tools > Map / Disconnect dialogs, where it
+rebuilt the whole tree).
+
+Changed (`8a5023a`): the main window hooks `WM_DEVICECHANGE` and reacts to `DBT_DEVICEARRIVAL` /
+`DBT_DEVICEREMOVECOMPLETE` of a volume, 750 ms after the last such message. Mapping done outside the app is not
+always announced, so on every window activation the drive letters in use are compared with the ones last seen
+(`GetLogicalDrives` - no drive is asked anything); only a difference triggers a refresh. The refresh reads the drives
+on a worker thread and **merges**: drives that stay keep their tree nodes with everything expanded and selected below
+them, nothing is re-listed.
+
+Windows test:
+1. Plug in a USB stick: within about a second it is in the drive bar and the tree, in letter order; the tree keeps
+   its expanded folders and selection. Eject it: it disappears.
+2. In Explorer (or `net use X: \\server\share`) map a network drive, switch back to Cubic: it is there. Disconnect
+   it (`net use X: /delete`), switch back: gone.
+3. Tools > Map Network Drive / Disconnect: the tree no longer collapses and rebuilds.
+4. Insert / remove a card in a card reader whose letter already exists.
+5. Alt+Tab in and out of Cubic many times with nothing changed: no delay (no drive is touched).
+6. Unplug a drive while a tab shows a folder on it: the drive goes; the tab keeps its path and F5 shows the "Could
+   not read this folder" bar (item 7).
+
+### 6. Other tabs / the other pane were not re-listed
+
+**CONFIRMED.** Each operation ended in `Refresh()` of the acting list only.
+
+Changed (`8d9c126`): every operation of a file list ends in `RefreshAfterOperation`, which raises `FoldersChanged`
+with all folders touched. `MainViewModel` re-lists every other pane on one of them: panes on screen at once (one
+listing each), background tabs and a hidden right pane when they are next shown (`_stalePanes`). A pane showing search
+results is left alone. The Windows shell menu's commands do the same. **Dragged out:** after a drag from Cubic ends
+outside it, the first dragged item is looked for 0.3 s, 1.8 s and 6.8 s later (off the UI thread); when it is gone, or
+when the target reported Move, the panes and tree nodes on its folder refresh.
+
+Windows test:
+1. F6 (dual pane), both panes on the same folder. In the left: new folder, rename, delete, paste, Ctrl+Z - the right
+   pane follows each time.
+2. Left pane on A, right pane on B: move a file from A to B by drag, by cut / paste, and by dropping on a tree node -
+   both panes are right afterwards.
+3. Two tabs on the same folder: change something in one, switch to the other - it is up to date (it re-lists when
+   you switch to it).
+4. A tab on a folder nothing touched: switching to it does not re-list (no flicker, scroll position kept).
+5. Drag a file from Cubic into an Explorer window on the same drive (a move): the file disappears from Cubic's list
+   within a second or two. With a large file it may take until the 6.8 s check; after that F5 is needed.
+6. Right-click > shell New > Folder in one pane: the other pane on the same folder shows it.
+
+### 7. A failed or partial listing emptied the tree node
+
+**CONFIRMED** (tree_verified.md issue 2). `GetDirectoryContents` swallowed `IOException` /
+`UnauthorizedAccessException` and returned what it had; the list showed it and `SyncChildren` removed every tree child
+not in it.
+
+Changed (`e4cb9e5`): `IFileSystemService.ListDirectory` returns the items **and** an error;
+`TryGetSubDirectories` returns null for "could not read" (not the same as "none"). The file list shows what was read
+plus a red bar at its lower edge - "Could not read this folder: <Windows' message> Press F5 to try again."
+(`ListingError`) - and does not announce the listing, so the tree is not synced from it. The tree's own refresh keeps
+its children when the folder cannot be read. F5 on a folder that is gone keeps the list and shows the bar instead of
+doing nothing.
+
+Windows test:
+1. Open a share folder with sub-folders, expand it in the tree. Disconnect the network (or disable the adapter),
+   press F5: the red bar appears, the tree keeps the node's children. Reconnect, F5: bar gone, list complete.
+2. Browse to a folder without read permission (e.g. `C:\System Volume Information`): the bar shows "Access ... is
+   denied" instead of an empty list.
+3. Delete the folder a tab shows from Explorer, then F5 in Cubic: the bar says the folder does not exist; the list is
+   not emptied.
+
+### 8. Folder copies: progress and Cancel only per top-level item
+
+**CONFIRMED.** `CopyFiles` checked the token and reported once per source path; `CopyDirectoryRecursive` knew
+neither.
+
+Changed (`375c3b6`): a copy with progress first counts the files (one listing pass over the source), then reports
+per file - at most one UI update every 100 ms, plus the first and last. Cancel is checked before every file and
+folder. A cancelled copy / move **returns its results** instead of throwing them away: finished items stay successes
+(and get their undo), the folder it stopped in is `Canceled` with "Canceled after N file(s); the destination folder is
+incomplete: <path>" shown in a message, the rest are `Canceled` untouched; the status bar reads e.g. "Copied 3 item(s)
+| Canceled, 2 item(s) not done". No file is left half-written: `File.Copy` finishes a file or removes it, and the
+cancel happens between files. A cancelled *Replace* removes its staging copy and leaves the existing item. A folder
+moved to another volume is copied first and deleted only after the whole copy, so cancelling leaves the source whole.
+
+Windows test:
+1. Copy one folder with a few thousand files to a share: the status bar counts files (n/total) and names them; the
+   window stays responsive.
+2. Press Cancel half-way: it stops within a file; a message names the incomplete destination folder and how many
+   files it has; the status bar says cancelled; the source is untouched.
+3. Copy 5 folders, cancel during the third: the first two are complete and Ctrl+Z removes exactly those; the third is
+   reported incomplete; the last two do not exist.
+4. Move a folder from `C:` to a share and cancel: the source folder is still complete.
+5. Copy with "Replace" onto an existing folder and cancel: the existing folder is unchanged, no `*.tmp_*` folder is
+   left beside it.
+
+### 9. File shortcuts fired while a text box had the focus
+
+**CONFIRMED.** `TextBoxKeys.BelongsToTextBox` held back a fixed list of keys; Ctrl+R (copy path), Ctrl+N /
+Ctrl+Shift+N (new folder / file), Ctrl+B (bookmark), Ctrl+Shift+A (invert selection) and Ctrl+Shift+Z (redo) were not
+on it.
+
+Changed (`a657435`): the rule is turned round. With a `TextBoxBase` / `PasswordBox` focused, **every Ctrl shortcut
+stays with the text box** unless it is on the list below, so a file shortcut added later is held back by default.
+Reaches the window while typing:
+
+| Keys | Does | Explorer's address bar |
+|---|---|---|
+| Alt+D, F4, Ctrl+L (Ctrl+Shift+L: right pane) | address bar | Alt+D, F4, Ctrl+L: the same |
+| Esc, Enter, Tab | the text box's own handling | the same |
+| F5, Shift+F5 | refresh | F5 refreshes |
+| Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PgDn / PgUp | next / previous tab | Ctrl+Tab switches tabs |
+| Ctrl+T, Ctrl+Shift+T, Ctrl+W, Ctrl+F4 | new / reopen / close tab | Ctrl+T, Ctrl+W: the same |
+| Ctrl+F, Ctrl+E | search | Ctrl+E / Ctrl+F go to the search box |
+| Alt+Left / Right, browser Back / Forward keys | back / forward | the same |
+| Alt+Enter | properties of the selection (shows a dialog, changes nothing) | not checked |
+| Ctrl+1..5, F6, F7, F8, F11 | panels, dual pane, preview, fullscreen | F6 / F11 work; the rest is Cubic's own |
+| any other Alt combination, AltGr characters | menu access keys, typing | the same |
+
+Stays with the text box (does nothing to files): Ctrl+C / X / V / A / Z / Y, Ctrl+Insert, Shift+Insert, Delete,
+Shift+Delete, Backspace, Home / End / arrows, F2, Ctrl+D, Ctrl+R, Ctrl+N, Ctrl+Shift+N, Ctrl+B, Ctrl+Shift+A,
+Ctrl+Shift+Z and every Ctrl shortcut not in the table. Explorer's column was written from memory of Windows 11, not
+checked on a machine.
+
+Windows test:
+1. Select a file, Alt+D, then press Ctrl+R, Ctrl+N, Ctrl+Shift+N, Ctrl+B, Ctrl+D, F2, Delete: no folder or file is
+   created, nothing is renamed, deleted or bookmarked, the clipboard is not replaced by a path.
+2. Same in the filter box (Ctrl+4), the search box (Ctrl+F) and during an inline rename (F2 on a file).
+3. In the address bar: Ctrl+T opens a tab, Ctrl+W closes one, Ctrl+Tab switches, F5 refreshes, Esc leaves the box,
+   Ctrl+A / C / V / Z edit the text.
+4. On a German / other AltGr keyboard: `@`, `\`, `{` can be typed in the address bar.
+5. With the file list focused every shortcut works as before.
+
+### Line endings
+
+`FileListViewModel.cs` is the one file in the repository with CRLF endings; `b41197f` had converted it to LF.
+`e74af1b` restores them (the only file ever converted - every tracked file was compared at `master`, `d05922a` and
+`0218c1a`). From `e74af1b` on, `git diff --stat` and `git diff --ignore-cr-at-eol --stat` agree for every commit.
+
+### Smoke tests added (not run - they need Windows)
+
+`folder copy: progress per file, Cancel ...`, `failed listing: ...`, `undo / redo: off the calling thread ...`,
+`other tabs / the other pane ...`, `drop effect: the folder tree ...`, `virtual file drop: ...`, `drag session: ...`,
+`drives: ...`, `drag: pressing one of several selected files ...`, and the reworked `text box key routing`, which now
+classifies every `KeyBinding` in `MainWindow.xaml`. The existing undo / redo tests wait for the now asynchronous
+commands through `RunHistory`. Three of the new tests were wrong as first written and were corrected after checking
+them against the code (a count, a mouse event that does not route, a source-text pattern) - a reminder that the rest
+are unrun too.
+
+### Noticed, not changed
+
+- **Whole Outlook messages** (dragging a mail, not an attachment) come as an OLE storage (`TYMED_ISTORAGE`), which is
+  not read; the drop names the item as unreadable.
+- **Virtual drops block the window** while the source program hands over the contents (see item 2). Doing that on a
+  worker thread needs the shell's asynchronous drag interface (`IDataObjectAsyncCapability`); not attempted blind.
+- Virtual files cannot be dropped on a **tab** (the tab strip still wants real files), and the tab strip still reads
+  the drag's file list on every DragOver.
+- `%TEMP%\CubicAIExplorer\DropStaging` folders are kept (undoing a virtual drop moves the files back there, so redo
+  works) and never cleaned up. The same is true of the older `UndoStaging` folder that holds permanently deleted
+  files for undo.
+- When Cubic is the **drag source** and the target answers Move without having moved the files itself, the source is
+  supposed to delete them. Cubic does not; such a "move" ends as a copy. Explorer does the move itself.
+- A copy counts the files first: one extra listing pass over the source tree before the first byte is copied.
+- A single huge file cannot be cancelled in the middle (`File.Copy`); Cancel takes effect after it.
+- Delete still reports progress per top-level item, unthrottled.
+- Re-listing a pane (the acting one or another) does not keep its selection or scroll position.
+- A tree node whose folder cannot be read on its **first** expand shows as empty, and a failed sub-folder check
+  removes the expander of a node that was never expanded, until that folder is next listed.
+- tree_verified.md issue 3 (a tree sync skipped while the node is loading) is still open.
+- Extracting an archive re-lists no pane.
+- Symlink / junction loops in a folder copy (neon review, finding 2) are still not detected.
+- `ff1f695` carries the code of item 1 together with item 4's test under item 4's message (a staging slip while
+  splitting the two); history was not rewritten to fix it.
 
 ## Notes for whoever resumes this
 
